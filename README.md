@@ -1,4 +1,4 @@
-# Overlay — source (v4.2.1)
+# Overlay — source (v4.2.2)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -69,8 +69,8 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   Overlay's own ratings carry 20% in college basketball and 35% in the NFL).
 - A pick needs our number to sit far enough from DraftKings' spread (NCAAB 3+ points from November
   to mid-December; NFL 2.5+; NCAAF 5+; NBA 5+), or a market pattern with a long record. A pattern
-  that backs a number pick lifts it a grade. NHL picks a moneyline favorite only when our win chance
-  beats DraftKings' by 4+ points. A moneyline is never Strong.
+  that backs a number pick adds a star. NHL picks a moneyline favorite only when our win chance
+  beats DraftKings' by 4+ points. A moneyline is never ★★★.
 - Injuries (4.1.0), every sport: ESPN's reports for the NFL, NBA and NHL, Covers' for college. Each
   injured player costs his team what he adds over a replacement player, scaled by the share of the
   season he has played and the chance he misses the game, capped per sport (an NFL player's share is
@@ -95,5 +95,10 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   in that sport's tests; smaller gaps lost), and lists every rule as "won X of Y", flagging tests
   under 50 games and giving each pattern's profit per $100. Across the site, "graded" became "won or
   lost" and "tier" became "level".
+- Stars (4.2.2): the pick levels Lean, Solid and Strong are now ★, ★★ and ★★★ everywhere ($2.50, $5
+  and $10 at a $5 unit; the code keeps the keys lean/solid/strong, and reasons saved with older picks
+  are shown in stars too). Settings → How picks work is one table: what each sport needs for ★ and ★★
+  with its test record, why the sports differ (the NBA's test is small and hockey's rule is new, so
+  both stay at ★), then the patterns.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
