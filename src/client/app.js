@@ -1381,8 +1381,8 @@ function whyText(g, b) {
     const a = b.angle, rec = `${a.w} of ${a.w + a.l} times (${recPct(a)}%) since ${a.since}`;
     if (b.basis === 'pattern') {
       out.push(`A betting pattern: ${a.plain || a.name}, ${rec}.`);
-      if (w && Number.isFinite(w.lean)) out.push(w.lean >= 1 ? 'Our numbers lean the same way.' : 'Our numbers are about even on it, so it rates a grade lower.');
-    } else out.push(`It also fits a betting pattern (${a.plain || a.name}, ${rec}), so it moves up a grade.`);
+      if (w && Number.isFinite(w.lean)) out.push(w.lean >= 1 ? 'Our numbers lean the same way.' : 'Our numbers are about even on it, so it drops one level.');
+    } else out.push(`It also fits a betting pattern (${a.plain || a.name}, ${rec}), so it moves up a level.`);
   }
   return out.join(' ');
 }
@@ -1414,7 +1414,7 @@ function lockNote(g, b) {
     else if (b.market === 'ml') tail = ` DraftKings is now ${show(now)}, a price that moved ${moved > 0 ? 'toward' : 'away from'} the pick.`;
     else tail = ` DraftKings is now ${show(now)}: ${fmtNum(Math.abs(moved))} ${unit}${Math.abs(moved) === 1 ? '' : 's'} ${moved > 0 ? 'toward' : 'away from'} the pick.`;
   }
-  return `Locked ${agoText(b.locked.at)} at ${show(b.market === 'ml' ? b.price : b.line)} ${fmtPrice(b.market === 'ml' ? null : b.price)}`.trim() + `, and graded there.${tail}`;
+  return `Locked ${agoText(b.locked.at)} at ${show(b.market === 'ml' ? b.price : b.line)} ${fmtPrice(b.market === 'ml' ? null : b.price)}`.trim() + `. It wins or loses at that line.${tail}`;
 }
 // The record behind a pick, short.
 function testedTag(b) {
@@ -1896,8 +1896,8 @@ function trackView() {
   const uu = uUsd(), stakes = `A unit is ${fmtUsd(uu)}: Strong bets 2 (${fmtUsd(2 * uu)}), Solid 1 (${fmtUsd(uu)}), Lean ½ (${fmtUsd(uu / 2)}).`;
   const ctrls = `<div class="trk-ctrls">${seg('trk-src', [['model', 'Overlay picks'], ['mine', 'My bets']], T.src, 'Whose picks')}${isModel ? seg('trk-set', [['cur', 'Current models'], ['old', 'Earlier models']], T.set, 'Which models') : ''}${seg('trk-days', [[7, '7 days'], [30, '30 days'], [0, 'All']], T.days, 'Time range')}</div>`;
   const models = LEAGUE_ORDER.map(lk => `${esc(LEAGUES[lk].label)} ${esc((sportModel(lk) || {}).version || '')}`).join(' · ');
-  const sub = !isModel ? 'Your own bets and combos, graded at your line, price and stake.'
-    : cur ? `Picks from the models running now (${models}), each locked at the line it first appeared with and graded at the final. ${stakes}`
+  const sub = !isModel ? 'Your own bets and combos, won or lost at your line, price and stake.'
+    : cur ? `Picks from the models running now (${models}), each locked at the line it first appeared with and won or lost at that line. ${stakes}`
     : `Picks from earlier versions of each sport’s model, kept for the record. ${stakes} Older passes are logged at no stake.`;
   const head = `<div class="sec-head"><div><h1 class="sec-title">Tracker</h1><div class="sec-sub">${sub}</div></div></div>${ctrls}`;
   if (T.on === false) return `<section class="sec">${head}<div class="empty"><b>The tracker needs its database</b>In Cloudflare, create a D1 database, add it to this worker as a binding named <code>DB</code>, and deploy.</div></section>`;
@@ -1911,8 +1911,8 @@ function trackView() {
     return `<section class="sec">${head}<div class="empty">${isModel && !cur
       ? `<b>No picks from earlier models${T.days ? ` in the last ${T.days} days` : ''}</b>Switch to <b>Current models</b> for the picks being made now.`
       : isModel
-      ? '<b>Tracking starts now</b>Overlay logs each pick while you browse and grades it when the game goes final. The first results land here after today’s games.'
-      : '<b>No bets tracked yet</b>Open any game and tap <b>Track this bet</b>. Your line, price and stake are saved here and graded automatically.'}</div></section>`;
+      ? '<b>Tracking starts now</b>Overlay logs each pick while you browse and marks it won or lost when the game ends. The first results land here after today’s games.'
+      : '<b>No bets tracked yet</b>Open any game and tap <b>Track this bet</b>. Your line, price and stake are saved here and marked won or lost automatically.'}</div></section>`;
   }
   // Record, chart and breakdowns count every graded pick (passes too); units and ROI only count
   // picks that risk units.
@@ -1921,7 +1921,7 @@ function trackView() {
   const range = T.days ? `last ${T.days} days` : 'since tracking began';
   const unitWhat = isModel ? 'Lean-or-better pick' : 'graded bet';
   const kpis = `<div class="kpis">
-    <div class="kpi kpi-hero"><div class="k">Units</div><div class="v ${gu ? netCls(net) : ''}">${gu ? netStr(net) : '0u'}</div><div class="s">${gu ? `${signedUsd(net * uUsd())} · ${gu} ${isModel ? (gu === 1 ? 'pick with money on it' : 'picks with money on them') : gu === 1 ? 'graded bet' : 'graded bets'} · ${range}` : `${isModel ? 'No picks with money on them graded yet' : 'Nothing graded yet'} · ${range}`}</div></div>
+    <div class="kpi kpi-hero"><div class="k">Units</div><div class="v ${gu ? netCls(net) : ''}">${gu ? netStr(net) : '0u'}</div><div class="s">${gu ? `${signedUsd(net * uUsd())} · ${gu} ${isModel ? (gu === 1 ? 'pick with money on it' : 'picks with money on them') : gu === 1 ? 'finished bet' : 'finished bets'} · ${range}` : `${isModel ? 'No picks with money on them finished yet' : 'Nothing finished yet'} · ${range}`}</div></div>
     <div class="kpi"><div class="k">Record</div><div class="v">${recStr(w, l, p)}</div><div class="s">${w + l ? `${pctStr(w / (w + l))} wins${isModel ? ' · every pick' : ''}` : 'Won–lost'}</div></div>
     <div class="kpi"><div class="k">Return</div><div class="v">${risked ? signedPct(net / risked) : '–'}</div><div class="s">${risked ? `on ${fmtUsd(risked * uUsd())} bet` : 'Profit for every dollar bet'}</div></div>
     <div class="kpi"><div class="k">Pending</div><div class="v">${pend}</div><div class="s">${pend ? (isModel && pendPass ? `${pu} pick${pu === 1 ? '' : 's'} + ${pendPass} pass${pendPass === 1 ? '' : 'es'}` : 'Waiting on finals') : 'All settled'}</div></div>
@@ -1954,7 +1954,7 @@ function trackView() {
   // "nba 1.0", or "nba old" for picks made by the shared model (3.0) before each sport had its own.
   const modelName = k => { const [lg, v] = String(k).split(' '); const L = LEAGUES[lg]; return `${esc(L ? L.label : lg)} <span class="muted">${v === 'old' || !v ? 'shared 3.0' : `v${esc(v)}`}</span>`; };
   const brks = [
-    brk(isModel ? 'By tier' : 'By Overlay tier', d.tiers || [], ['strong', 'solid', 'lean', 'pass'], tierName),
+    brk(isModel ? 'By level' : 'By Overlay level', d.tiers || [], ['strong', 'solid', 'lean', 'pass'], tierName),
     brk('By league', d.leagues || [], [...LEAGUE_ORDER, 'multi'], k => esc((LEAGUES[k] || {}).label || (k === 'multi' ? 'Multi-league' : k))),
     brk('By bet type', d.markets || [], ['spread', 'ml', 'total', 'combo'], k => esc(MK[k] || k)),
     // Earlier models only: each sport's versions, newest first (the current view has one per sport).
@@ -2064,7 +2064,7 @@ function drawTrackChart() {
   const host = fig.querySelector('.ch-host'), tip = fig.querySelector('.trk-tip');
   const st = T.stats[statKey()];
   const daily = (st && st.data && st.data.daily) || [];
-  if (!daily.length) { host.innerHTML = '<p class="trk-chart-empty">The line draws itself once the first picks are graded.</p>'; return; }
+  if (!daily.length) { host.innerHTML = '<p class="trk-chart-empty">The line draws itself once the first picks are won or lost.</p>'; return; }
   const W = Math.max(260, Math.round(host.clientWidth || 600));
   const H = W < 560 ? 170 : 210;
   const dayMs = k => Date.UTC(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8));
@@ -2740,7 +2740,7 @@ function glossaryInner() {
     ['The price', `−110 means bet ${fmtUsd(1.1 * u)} to win ${fmtUsd(u)}. +150 means bet ${fmtUsd(u)} to win ${fmtUsd(1.5 * u)}. Bigger minus numbers pay less; plus numbers pay more than you bet.`],
     ['Money back', 'When the score lands exactly on a whole-number line (a “push”), the bet is refunded.'],
     ['Strong, Solid, Lean', `How much to bet, in units of ${fmtUsd(u)}: Strong ${fmtUsd(2 * u)}, Solid ${fmtUsd(u)}, Lean ${fmtUsd(u / 2)}. The number in the circle is our 0–100 confidence.`],
-    ['Locked', 'A pick is saved at the first line we saw and graded there. “Bet it now?” says whether it’s still worth it at today’s line.'],
+    ['Locked', 'A pick is saved at the first line we saw, and it wins or loses at that line. “Bet it now?” says whether it’s still worth it at today’s line.'],
     ['Line moved our way', 'After we pick, DraftKings sometimes moves its line toward our side. That’s the market coming around to the pick, and the best early sign the picks are sharp.'],
   ];
   return `<dl class="gloss">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
@@ -2990,24 +2990,57 @@ function renderMenu() {
   </div>`;
   if (refocus) { const el = root.querySelector(`[data-act="${refocus[0]}"][data-theme="${refocus[1]}"], [data-act="${refocus[0]}"][data-accent="${refocus[1]}"], [data-act="${refocus[0]}"][data-v="${refocus[1]}"]`); if (el) el.focus({ preventScroll: true }); }
 }
+// "How picks work" (Settings), in plain words: what a pick is, the three bet sizes, why each
+// sport's bar is different, then each sport's rules with their test records. The numbers come
+// from the sport models, so this stays right when a rule changes.
+// What each pattern bets, in plain words (a new pattern falls back to its name).
+const PATTERN_BET = {
+  'mid-dog-quiet': 'the underdog getting 7.5 to 14 points, when that line hasn’t moved since it opened',
+  'mid-dog': 'the underdog getting 7.5 to 14 points',
+  'quiet-fav': 'a clear favorite (−120 to −300) to win, when its price hasn’t moved since it opened',
+  'total-drop': 'the under, after the total drops a point or more from where it opened',
+};
 function howPicks() {
-  const units = { strong: '2u', solid: '1u', lean: '0.5u' };
-  const unitOf = k => (LEAGUES[k].kind === 'hockey' ? 'goals' : 'pts');
-  const list = LEAGUE_ORDER.map(k => {
+  const lv = k => `<span class="how-lv"><span class="tier tier-${k}">${cap1(k)}</span><b>${fmtUsd(stakeUsd(k))}</b></span>`;
+  const row = (k, text, note) => `<li>${lv(k)}<span>${text}${note ? ` <span class="muted">· ${note}</span>` : ''}</span></li>`;
+  const won = (rec, where) => `won ${rec[0]} of ${rec[0] + rec[1]} (${recP(rec)}%)${rec[0] + rec[1] < 50 ? ' in a small test' : where}`;
+  const bar = k => { const r = ((sportModel(k) || {}).edge || {}).spread; return r && r[0] ? fmtNum(r[0].lean) : '–'; };
+  const sports = LEAGUE_ORDER.map(k => {
     const sm = sportModel(k);
     if (!sm) return '';
-    const E = sm.edge || {}, items = [];
+    const E = sm.edge || {}, items = [], u = LEAGUES[k].kind === 'hockey' ? 'goals' : 'points';
     for (const r of E.spread || []) {
-      const when = r.about ? ` <span class="muted">(${esc(r.about)})</span>` : '';
-      items.push(`<li><span class="tier tier-lean">lean</span> Our number ${fmtNum(r.lean)}+ ${unitOf(k)} from DraftKings’ spread <span class="muted">· ${r.rec.lean[0]}–${r.rec.lean[1]} (${recP(r.rec.lean)}%) in testing</span>${when}</li>`);
-      if (r.solid != null) items.push(`<li><span class="tier tier-solid">solid</span> ${fmtNum(r.solid)}+ ${unitOf(k)} <span class="muted">· ${r.rec.solid[0]}–${r.rec.solid[1]} (${recP(r.rec.solid)}%)</span></li>`);
+      const when = r.about ? ` · only ${esc(r.about)}` : '';
+      const gap = r.solid != null ? `${fmtNum(r.lean)} to ${fmtNum(r.solid)}` : `${fmtNum(r.lean)}+`;
+      items.push(row('lean', `Our number is ${gap} ${u} off DraftKings’ spread`, `${won(r.rec.lean, ' in tests')}${when}`));
+      if (r.solid != null) items.push(row('solid', `${fmtNum(r.solid)}+ ${u} off`, `${won(r.rec.solid, '')}${when}`));
     }
-    if (E.mlFav) items.push(`<li><span class="tier tier-lean">lean</span> A moneyline favorite (${fmtPrice(E.mlFav.lo)} to ${fmtPrice(E.mlFav.hi)}) when our win chance is ${Math.round(E.mlFav.lean * 100)}+ points above DraftKings’ <span class="muted">· new, no record yet</span></li>`);
-    for (const a of sm.angles || []) items.push(`<li><span class="tier tier-${a.tier}">${esc(a.tier)}</span> Pattern: ${esc(a.name)} <span class="muted">· ${a.w}–${a.l} (${recPct(a)}%) since ${esc(a.since)}${a.late ? ` · checked in the last ${a.late} hours before the game` : ''}</span></li>`);
-    return `<li><b>${esc(LEAGUES[k].label)} ${esc(sm.version)}</b> <span class="muted">· ${esc(sm.sources.join(', '))}</span><ul class="how-sub">${items.join('')}</ul></li>`;
+    if (E.mlFav) items.push(row('lean', `The favorite (${fmtPrice(E.mlFav.hi)} to ${fmtPrice(E.mlFav.lo)}) to win, when our win chance is ${Math.round(E.mlFav.lean * 100)}+ points higher than DraftKings’ odds give it (like 64% vs 60%)`, 'new, no test record yet'));
+    for (const a of sm.angles || []) {
+      const note = `${won([a.w, a.l], ` since ${esc(a.since)}`)}${a.roi ? `, about ${fmtUsd(Math.round(a.roi * 100))} profit per $100` : ''}${a.late ? ` · checked only in the last ${a.late} hours before the game` : ''}`;
+      items.push(row(a.tier, `Pattern: bet ${esc(PATTERN_BET[a.key] || a.name)}`, note));
+    }
+    const name = sm.label.replace(/ model$/, ''), tab = LEAGUES[k].label;
+    return `<li><b>${esc(name === tab ? name : `${name} (${tab})`)}</b> <span class="muted">· model ${esc(sm.version)} · mixes ${esc(andList(sm.sources))}</span><ul class="how-sub">${items.join('')}</ul></li>`;
   }).join('');
-  return `<p>Each sport’s projection blends several ratings, weighted by how well they predicted past games. College basketball and the NFL include Overlay’s own ratings, rebuilt from every score this season. A pick needs a reason that held up on past DraftKings lines: our number far enough from the spread, or a pattern with a long record. A pattern that backs a pick from our number moves it up a grade.</p><ul class="how-list">${list}</ul>
-    <p>Picks lock at the line and price they first appear with and are graded there. Lines tend to move toward our number before the game, so the Tracker shows how often they did (Beat the close). Strong risks ${units.strong}, Solid ${units.solid}, Lean ${units.lean}. A moneyline is never Strong.</p>`;
+  return `<p>Our number is how much we think a team wins by, from several rating sites mixed together. When it’s far enough from DraftKings’ spread, that’s a pick. The further off, the bigger the bet.</p>
+    <p class="how-ex"><b>Example</b> DraftKings has the Bills −3. Our number has the Bills winning by 7. That’s 4 points off, so in the NFL it’s a Solid pick on the Bills −3.</p>
+    <div class="how-sizes">${['strong', 'solid', 'lean'].map(lv).join('')}</div>
+    <p class="menu-note">Bet sizes follow Your unit above.</p>
+    <h4 class="how-h">Why each sport has its own bar</h4>
+    <p>We tested each sport on past DraftKings lines and set its bar at the smallest gap that made money. At normal −110 odds, that means winning at least 53 of every 100 bets. Smaller gaps lost. The bars differ because:</p>
+    <ul class="how-why">
+      <li><b>Points matter more in some sports.</b> Lots of NFL games are decided by exactly 3 or 7, so ${bar('nfl')} points is a big gap. NBA lines are sharp and scores swing more, so it takes ${bar('nba')}+.</li>
+      <li><b>Some sports are harder to call.</b> College football has huge mismatches and our number misses by more, so it needs ${bar('ncaaf')}+.</li>
+      <li><b>Some lines are easier to beat.</b> College basketball lines are softest early in the season. After mid-December nothing beat them, so from then on only patterns pick those games.</li>
+      <li><b>Hockey is its own thing.</b> Nothing beat the hockey line in two seasons of tests, so the only hockey pick is a favorite to win when our win chance is clearly higher than DraftKings’.</li>
+    </ul>
+    <h4 class="how-h">Each sport’s rules</h4>
+    <ul class="how-list">${sports}</ul>
+    <h4 class="how-h">Patterns</h4>
+    <p>A pattern is a betting spot with a long winning record, like an underdog getting 7.5 to 14 points. If a pattern agrees with a pick, the pick moves up a level (Lean → Solid → Strong). A pattern can also make a pick by itself when our number agrees or is close (one level lower if it’s only close). Moneyline picks top out at Solid.</p>
+    <h4 class="how-h">Locked picks</h4>
+    <p>A pick is saved at the first line and price we see. It wins or loses at that line, even if the line moves later. The Tracker’s “Line moved our way” shows how often DraftKings moved toward our pick afterward, which is a good sign.</p>`;
 }
 const PAGE_COLOR = { dark: '#0d0e10', light: '#f5f3ee' };
 function syncThemeColor() {
