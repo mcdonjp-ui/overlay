@@ -1,0 +1,28 @@
+# Cloudflare builds and deploys this repo on every push to main (Workers Builds):
+#   build:  node test/model.test.mjs && node build.mjs
+#   deploy: npx wrangler deploy
+# Secrets (SITE_PASSWORD, ODDS_API_KEY, ANTHROPIC_API_KEY) live in Cloudflare, never in this file.
+name = "overlay"
+main = "dist/worker.js"
+compatibility_date = "2026-11-15"
+workers_dev = true
+preview_urls = false
+# keep the variables set in the Cloudflare dashboard (they aren't listed here)
+keep_vars = true
+
+[[kv_namespaces]]
+binding = "CACHE"
+id = "e7701b1dfcc54fd297148f80bd40587b"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "overlay-db"
+database_id = "4e580f86-40fe-4fe3-a48e-bb8e835ba6ce"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = true

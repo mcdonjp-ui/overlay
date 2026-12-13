@@ -1,18 +1,94 @@
-# overlay
+# Overlay — source (v4.2.0)
 
-Overlay 4.1.3: a private sports-picks site (NFL, college football, NBA, college basketball, NHL) that runs as one Cloudflare Worker.
+Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
+build bundles them into one `dist/worker.js`.
 
-- `worker.js` is the whole site, built and ready to go. Paste it into a Cloudflare Worker (or deploy it with wrangler).
-- `overlay-4.1.3.zip` is the full source: `src/` (worker and page code, the sport models), `build.mjs` (run `node build.mjs` to rebuild `dist/worker.js`), the tests, and a longer README. Edit the source and rebuild rather than editing `worker.js` by hand.
+**Pushing to `main` deploys the live site.** Cloudflare (Workers Builds, connected to this repo)
+runs the model tests, builds, and deploys with `wrangler.toml`. If the tests or the build fail,
+nothing is deployed and the live site keeps the last good version. Work on a branch and merge
+when it's ready; branches don't deploy.
 
-## Setup
+## Layout
 
-Add these as Secrets on the Worker (Settings, then Variables and Secrets), then deploy:
+| Path | What it is |
+|---|---|
+| `src/worker.js` | The Worker: sign-in, API routes (ESPN, The Odds API, and passthroughs for Bart Torvik, MoneyPuck, DRatings, TeamRankings and nflverse), Claude breakdowns, the D1 pick tracker, and serving the page |
+| `src/client/ratings.js` | Overlay's own ratings: college basketball adjusted efficiency and tempo from every Division I score (Torvik's season game file), and NFL opponent-adjusted scoring margins |
+| `src/client/injuries.js` | Injuries player by player: each injured player's value over a replacement (ESPN player numbers, nflverse snap counts, college season leaders), times his share of games played, times the chance he misses |
+| `src/client/model.js` | The shared model core: weighted blend of each sport's sources, market blend, pricing every bet, and the 4.0 pick rules (our number against DraftKings' spread, then market patterns) |
+| `src/client/models/*.js` | One model per sport, each with its own version, source weights, tested pick rules (with their records) and patterns |
+| `research/` | The backtest harness used to test sources and rules against past DraftKings lines (runs in the browser on the live site) |
+| `src/client/app.js` | The page: loading data, the tracker, all of the UI |
+| `src/client/app.css`, `index.html`, `boot.js` | Page styles, HTML shell and boot loader |
+| `icons/` | App icons (`gen_icons.py` regenerates them) |
+| `build.mjs` | Bundles everything into `dist/worker.js` |
+| `test/` | Model unit tests, tracker API tests, a local mock of every upstream, and Playwright end-to-end tests |
 
-| Name | What it is |
-| --- | --- |
-| `SITE_PASSWORD` | The password you type to get in |
-| `ODDS_API_KEY` | Your key from the-odds-api.com |
-| `ANTHROPIC_API_KEY` | Optional. Your Claude API key; the written breakdowns stay off without it |
+## Build
 
-Optional bindings: a KV namespace bound as `CACHE` (saves Odds API credits) and a D1 database bound as `DB` (turns on the pick tracker).
+Needs Node 22 or newer.
+
+```
+node build.mjs          # writes dist/worker.js
+```
+
+## Test
+
+```
+node test/model.test.mjs                     # model checks, no server needed
+
+python3 test/mock_upstream.py &              # fake ESPN / odds / Claude / Torvik / MoneyPuck / DRatings / TeamRankings / nflverse on :9911
+node test/run_local.mjs 8787 full &          # the Worker, locally, against the mock
+node test/run_local.mjs 8788 nosecrets &     # second copy with no secrets (setup-page test)
+node test/track_api.mjs                      # tracker API checks
+python3 test/e2e.py test/out                 # end-to-end page tests (needs Playwright for Python)
+python3 test/e2e_sources.py                  # every sport's sources load and show on the game sheets
+```
+
+Restart the local servers between test files: they share one in-memory database.
+
+## Deploy
+
+Automatic on every push to `main` (see the top). Cloudflare's build settings for the `overlay` worker:
+
+- Build command: `node test/model.test.mjs && node build.mjs`
+- Deploy command: `npx wrangler deploy`
+
+`wrangler.toml` names the worker and its bindings (KV namespace `CACHE`, D1 database `DB`). Secrets
+never go in the repo; they stay in Cloudflare (Settings → Variables and Secrets):
+
+- `SITE_PASSWORD`, `ODDS_API_KEY`, `ANTHROPIC_API_KEY` (breakdowns are off without it)
+- Optional: `CLAUDE_MODEL`, `ODDS_TTL_MIN`
+
+Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 IDs in
+`wrangler.toml`, and its own secrets.
+
+## How picks work (4.0.0)
+
+- Each sport blends its sources, weighted by how well they predicted past games (TeamRankings leads;
+  Overlay's own ratings carry 20% in college basketball and 35% in the NFL).
+- A pick needs our number to sit far enough from DraftKings' spread (NCAAB 3+ points from November
+  to mid-December; NFL 2.5+; NCAAF 5+; NBA 5+), or a market pattern with a long record. A pattern
+  that backs a number pick lifts it a grade. NHL picks a moneyline favorite only when our win chance
+  beats DraftKings' by 4+ points. A moneyline is never Strong.
+- Injuries (4.1.0), every sport: ESPN's reports for the NFL, NBA and NHL, Covers' for college. Each
+  injured player costs his team what he adds over a replacement player, scaled by the share of the
+  season he has played and the chance he misses the game, capped per sport (an NFL player's share is
+  his share of the team's snaps, so weeks already missed count against it, and the panel says how many
+  straight games he has missed). 4.1.1: every sport's model moved up a version with injuries (college
+  basketball 6.1, NFL 3.2, the others 3.1), so picks made before them retire before their games, and a
+  pick doesn't lock until that sport's injury report is in (or the game is under two hours away).
+- TV channels (4.1.2): national ones first. On a wide screen a long list wraps under the game time
+  (two lines at most, the rest on hover and in the game's details) instead of running over the teams.
+- Game page in plain words (4.2.0): one card says who should win and why (the ratings, home field,
+  injuries, recent games, DraftKings), with an upset chance, and spells out DraftKings' spread,
+  moneyline and total in game terms and dollars. The pick sits under it with its stake, what has to
+  happen, and "Bet it now?" (is a locked pick still worth it at today's line). Injuries, recent games,
+  every bet and best prices, how the number was built, weather, Claude's write-up (written only when
+  opened) and a bet-words glossary fold away and stay open once opened. Settings has "Your unit"
+  ($5 by default) for every dollar figure; the tracker shows dollars too.
+- Tracker split by model (4.1.3): Overlay picks open on **Current models**, which counts only picks
+  from the sport models running now (totals, chart, breakdowns, closing lines). **Earlier models**
+  holds everything older, with a by-model table. My bets are not split.
+- Picks lock at the line and price they first appear with and are graded there. The tracker keeps
+  DraftKings' closing line beside each pick and shows how often the line moved toward it.
