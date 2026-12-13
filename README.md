@@ -1,4 +1,4 @@
-# Overlay — source (v4.2.0)
+# Overlay — source (v4.2.1)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -90,5 +90,10 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
 - Tracker split by model (4.1.3): Overlay picks open on **Current models**, which counts only picks
   from the sport models running now (totals, chart, breakdowns, closing lines). **Earlier models**
   holds everything older, with a by-model table. My bets are not split.
-- Picks lock at the line and price they first appear with and are graded there. The tracker keeps
+- How picks work in plain words (4.2.1): Settings explains a pick with an example, shows the bet
+  sizes in dollars, says why each sport's bar is different (each is the smallest gap that made money
+  in that sport's tests; smaller gaps lost), and lists every rule as "won X of Y", flagging tests
+  under 50 games and giving each pattern's profit per $100. Across the site, "graded" became "won or
+  lost" and "tier" became "level".
+- Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
