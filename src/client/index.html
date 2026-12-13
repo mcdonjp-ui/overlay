@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Overlay</title>
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0d0e10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f3ee" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Overlay">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..900&display=swap">
+<script src="/boot.js"></script>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <a class="brand" href="/" aria-label="Overlay home"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" class="mark-bg"/><circle cx="16" cy="16" r="7.5" class="mark-o"/><path d="M16 8.5a7.5 7.5 0 0 1 7.5 7.5" class="mark-hl"/></svg><span class="wordmark">Overlay</span></a>
+    <nav class="tabs-wrap" id="tabs" aria-label="Leagues"></nav>
+    <div class="acts" id="acts"></div>
+  </div>
+  <main class="main" id="main" tabindex="-1"></main>
+  <footer class="foot" id="foot"></footer>
+</div>
+<div id="sheet-root" hidden></div>
+<div id="menu-root" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="/app.js" defer></script>
+</body>
+</html>
