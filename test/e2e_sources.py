@@ -1,0 +1,106 @@
+# 4.0.0: one model per sport, each built from at least three sources (Overlay's own ratings among
+# them for college basketball and the NFL). Checks that every source loads, that each game sheet
+# lists the sport's sources, that picks say why they were made, and that Claude gets the sources
+# and the pick as an outcome with its reason (no prices or bet lists).
+import json, os, sys, urllib.request
+from playwright.sync_api import sync_playwright
+
+def open_fold(pg, key):
+    """4.2: the game page folds its details away; open one section (left open if it already is)."""
+    f = pg.locator(f'.sheet .fold[data-fold={key}]')
+    if f.count() and not f.first.evaluate('e => e.open'):
+        f.first.locator('summary').click()
+        pg.wait_for_timeout(250)
+
+BASE = 'http://127.0.0.1:8787'
+notes, problems = [], []
+EXPECT = {
+    'NCAAB': ['TeamRankings', 'Overlay ratings', 'ESPN BPI', 'Bart Torvik', 'DRatings'],
+    'NFL': ['TeamRankings', 'Overlay ratings', 'ESPN FPI', 'nflverse EPA', 'DRatings', 'Season scoring'],
+    'NBA': ['ESPN BPI', 'Team efficiency', 'TeamRankings', 'DRatings', 'Season scoring'],
+    'NHL': ['MoneyPuck xG', 'Goals for and against', 'DRatings'],
+    'NCAAF': ['TeamRankings', 'ESPN FPI', 'DRatings', 'Last five games'],
+}
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    ctx = b.new_context(viewport={'width': 1280, 'height': 900}, timezone_id='America/Chicago', color_scheme='dark')
+    def espn(route):
+        route.fulfill(response=ctx.request.get('http://127.0.0.1:9911' + route.request.url.split('site.web.api.espn.com', 1)[1]))
+    ctx.route('https://site.web.api.espn.com/**', espn)
+    ctx.route('https://fonts.googleapis.com/**', lambda route: route.fulfill(status=200, body='', content_type='text/css'))  # the sandbox has no web fonts
+    pg = ctx.new_page()
+    pg.on('pageerror', lambda e: problems.append(f'pageerror: {e}'))
+    pg.on('console', lambda m: problems.append(f'console {m.type}: {m.text}') if m.type == 'error' else None)
+    pg.goto(BASE + '/')
+    pg.fill('input[name=password]', 'correct horse battery'); pg.click('button[type=submit]')
+    pg.wait_for_selector('.play', timeout=25000); pg.wait_for_timeout(2500)
+    caches = pg.evaluate("""() => { const k = Object.keys(localStorage); const g = p => { const x = k.find(z => z.startsWith(p)); return x ? JSON.parse(localStorage.getItem(x)) : null; };
+      const n = p => { const c = g(p); return c && c.rows ? c.rows.length : 0; };
+      return { dr: ['nfl', 'ncaaf', 'nba', 'ncaab', 'nhl'].map(l => l + ':' + n('ov:dr:' + l)).join(' '), tr: ['nfl', 'ncaaf', 'nba', 'ncaab'].map(l => l + ':' + n('ov:tr:' + l)).join(' '),
+        trNhl: n('ov:tr:nhl'), epa: n('ov:epa:'), eff: n('ov:eff:nba'), torvik: n('ov:tv:'), moneypuck: n('ov:mp:'),
+        ovb: ((g('ov:ovb:') || {}).teams || []).length, ovp: ((g('ov:ovp:') || {}).teams || []).length, ovn: Object.keys((g('ov:ovn:') || {}).weeks || {}).length }; }""")
+    notes.append(f'caches: {caches}')
+    for part in caches['dr'].split() + caches['tr'].split():
+        if part.endswith(':0'): problems.append(f'source cache empty: {part}')
+    for k in ('epa', 'eff', 'torvik', 'moneypuck', 'ovb', 'ovp', 'ovn'):
+        if not caches[k]: problems.append(f'{k} not loaded')
+    if caches['ovn'] and caches['ovn'] != 13: problems.append(f"Overlay NFL ratings kept {caches['ovn']} finished weeks, expected 13")
+    if caches['trNhl']: problems.append('TeamRankings has no NHL ratings; nothing should be cached')
+    foot = pg.locator('.foot, footer').first.inner_text() if pg.locator('.foot, footer').count() else ''
+    if 'Models' not in foot: problems.append(f'footer lacks the model versions: {foot[:120]}')
+    for tab, want in EXPECT.items():
+        pg.click(f'.tab:has-text("{tab}")'); pg.wait_for_timeout(500)
+        rows = pg.locator('.game')
+        found = False
+        for i in range(min(rows.count(), 8)):
+            rows.nth(i).click()
+            try:
+                pg.wait_for_selector('.sheet .call', timeout=6000)
+                if not pg.locator('.sheet .fold[data-fold=how]').count(): raise Exception('no projection')
+                open_fold(pg, 'how')
+                pg.wait_for_selector('.sheet .src-tbl', timeout=6000)
+            except Exception:
+                pg.keyboard.press('Escape'); pg.wait_for_timeout(200); continue
+            if tab == 'NCAAF':
+                pg.wait_for_timeout(1500)  # the last-five-games source arrives with the game summary
+            got = pg.locator('.sheet .src-tbl tbody td.bet').all_inner_texts()
+            head = pg.locator('.sheet .fold[data-fold=how] .fold-h').all_inner_texts()
+            agree = [t for t in pg.locator('.sheet .pick-card .pc-why').all_inner_texts() if t.startswith('Why:')]
+            note = pg.locator('.sheet .src-note').inner_text() if pg.locator('.sheet .src-note').count() else ''
+            notes.append(f'{tab}: {got} | {[h for h in head if "model" in h]} | agree {agree[:1]} | {note}')
+            missing = [s for s in want if s not in got]
+            if missing:
+                if tab == 'NCAAF' and missing == ['Last five games']:
+                    notes.append('NCAAF: last five games not in yet (summary still loading)')
+                else:
+                    problems.append(f'{tab} sheet is missing sources {missing}')
+            if not any('model' in h for h in head): problems.append(f'{tab} sheet does not name its model')
+            if pg.locator('.sheet .pick-card:not(.none)').count() and not agree: problems.append(f'{tab} pick does not say why it was made')
+            found = True
+            pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+            break
+        if not found: problems.append(f'no {tab} game sheet with a sources table')
+    tiers = pg.evaluate("() => [...document.querySelectorAll('.game .tier')].map(e => e.textContent.trim()).filter(Boolean)")
+    notes.append(f'tier badges: {len(tiers)} ({", ".join(sorted(set(tiers)))})')
+    pg.click('.tab:has-text("Top plays")'); pg.wait_for_timeout(300)
+    pg.click('.play >> nth=0')
+    pg.wait_for_selector('.sheet .call')
+    open_fold(pg, 'claude')
+    pg.wait_for_selector('.brk-head, .brk p', timeout=15000)
+    pg.keyboard.press('Escape')
+    b.close()
+calls = json.load(urllib.request.urlopen('http://127.0.0.1:9911/__calls'))
+pk = calls.get('lastPacket') or {}
+notes.append('packet keys: ' + ', '.join(sorted(pk.keys())))
+notes.append('packet pick: ' + json.dumps(pk.get('pick')))
+notes.append('packet sources: ' + json.dumps((pk.get('model') or {}).get('sources'))[:300])
+for k in ('allBets', 'market'):
+    if k in pk: problems.append(f'packet still carries {k}')
+if not (pk.get('model') or {}).get('sources'): problems.append('packet has no sources')
+if pk.get('pick') and not pk['pick'].get('means'): problems.append('packet pick has no plain meaning')
+if pk.get('pick') and not pk['pick'].get('reason'): problems.append('packet pick has no reason')
+for w in ('DraftKings', 'spread', 'line'):
+    if pk.get('pick') and w in (pk['pick'].get('reason') or ''): problems.append(f'packet reason uses betting words: {w}')
+for k in ('price', 'breakEvenPct', 'edgePts', 'bet'):
+    if pk.get('pick') and k in pk['pick']: problems.append(f'packet pick still has {k}')
+print(json.dumps({'notes': notes, 'problems': problems}, indent=2, ensure_ascii=False))

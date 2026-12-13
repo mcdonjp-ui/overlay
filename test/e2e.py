@@ -1,0 +1,230 @@
+"""End-to-end check of the site against the local Worker + mock upstreams.
+Usage: python3 e2e.py <outdir>"""
+import sys, os, json, time
+from playwright.sync_api import sync_playwright
+
+OUT = sys.argv[1]
+BASE = 'http://127.0.0.1:8787'
+SETUP = 'http://127.0.0.1:8788'
+os.makedirs(OUT, exist_ok=True)
+problems, notes = [], []
+
+
+def watch(page, tag):
+    def on_console(m):
+        if m.type in ('error', 'warning'):
+            t = m.text
+            if 'fonts.googleapis' in t or 'fonts.gstatic' in t or 'ERR_' in t and 'font' in t.lower():
+                return
+            # The sandbox blocks ESPN's web host; the page then falls back to the worker proxy.
+            # (any other blocked host still shows up below as a failed request)
+            if 'ERR_TUNNEL_CONNECTION_FAILED' in t:
+                return
+            problems.append(f'[{tag}] console {m.type}: {t}')
+    page.on('console', on_console)
+    page.on('pageerror', lambda e: problems.append(f'[{tag}] pageerror: {e}'))
+
+    def on_fail(r):
+        u = r.url
+        if 'fonts.g' in u or u.startswith('https://site.web.api.espn.com/'):
+            return
+        problems.append(f'[{tag}] request failed: {u} {r.failure}')
+    page.on('requestfailed', on_fail)
+
+    def on_resp(r):
+        if r.status >= 400 and '/api/' in r.url and 'fonts' not in r.url:
+            problems.append(f'[{tag}] HTTP {r.status} {r.url}')
+    page.on('response', on_resp)
+
+
+# The page fetches ESPN's power index itself (browsers get it, servers don't); send that to the mock.
+def wire(ctx):
+    def espn(route):
+        path = route.request.url.split('site.web.api.espn.com', 1)[1]
+        route.fulfill(response=ctx.request.get('http://127.0.0.1:9911' + path))
+    ctx.route('https://site.web.api.espn.com/**', espn)
+    ctx.route('https://fonts.googleapis.com/**', lambda route: route.fulfill(status=200, body='', content_type='text/css'))  # the sandbox has no web fonts
+
+
+def shot(page, name, full=False):
+    page.screenshot(path=os.path.join(OUT, name), full_page=full)
+
+def open_fold(pg, key):
+    """4.2: the game page folds its details away; open one section (left open if it already is)."""
+    f = pg.locator(f'.sheet .fold[data-fold={key}]')
+    if f.count() and not f.first.evaluate('e => e.open'):
+        f.first.locator('summary').click()
+        pg.wait_for_timeout(250)
+
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+
+    # --- setup page when secrets are missing
+    ctx0 = browser.new_context(viewport={'width': 1280, 'height': 860}, timezone_id='America/Chicago', color_scheme='dark')
+    pg0 = ctx0.new_page()
+    pg0.goto(SETUP + '/')
+    assert pg0.locator('text=Almost there').is_visible(), 'setup page should show'
+    shot(pg0, '00-setup.png')
+    ctx0.close()
+
+    # --- sign in (desktop, dark)
+    ctx = browser.new_context(viewport={'width': 1280, 'height': 900}, timezone_id='America/Chicago', color_scheme='dark')
+    wire(ctx)
+    pg = ctx.new_page()
+    watch(pg, 'desktop')
+    pg.goto(BASE + '/')
+    assert pg.locator('text=Welcome back').is_visible(), 'login page should show'
+    shot(pg, '01-login.png')
+    pg.fill('input[name=password]', 'wrong one')
+    pg.click('button[type=submit]')
+    pg.wait_for_selector('.gate-err')
+    notes.append('wrong password shows error')
+    pg.fill('input[name=password]', 'correct horse battery')
+    pg.click('button[type=submit]')
+    t0 = time.time()
+    pg.wait_for_selector('.play, .empty', timeout=25000)
+    notes.append(f'top plays rendered in {time.time() - t0:.1f}s after sign-in')
+    pg.wait_for_timeout(1200)
+    plays = pg.locator('.play').count()
+    notes.append(f'top plays shown: {plays}')
+    tiers = pg.eval_on_selector_all('.play .tier', 'els => els.map(e => e.textContent)')
+    notes.append(f'tiers: {tiers}')
+    assert pg.locator('.hero-play').count() == 1, 'best-bet card should show'
+    notes.append('hero pick: ' + pg.locator('.hero-play .hp-pick').inner_text().replace('\n', ' '))
+    try:
+        pg.wait_for_selector('.hero-play .hp-why h3', timeout=12000)
+        notes.append('hero breakdown headline: ' + pg.locator('.hero-play .hp-why h3').inner_text())
+    except Exception:
+        problems.append('[desktop] hero breakdown never arrived')
+    shot(pg, '02-top-dark.png')
+    shot(pg, '02b-top-dark-full.png', full=True)
+
+    # league tabs
+    for lg in ['NFL', 'NCAAF', 'NBA', 'NCAAB', 'NHL']:
+        pg.click(f'.tab:has-text("{lg}")')
+        pg.wait_for_timeout(300)
+        cnt = pg.locator('.game').count()
+        nodata = pg.locator('.game .nopick:has-text("Not enough rating")').count() + pg.locator('.game .nopick:has-text("Projection unavailable")').count()
+        picks = pg.locator('.game .pk-l').count()
+        notes.append(f'{lg}: {cnt} game cards, {picks} with a pick, {nodata} without a model')
+        if lg in ('NCAAF', 'NCAAB') and nodata:
+            problems.append(f'[desktop] {lg}: {nodata} unmodeled games — power ratings not flowing')
+        banner = pg.locator('.banner, .notice').all_inner_texts()
+        if any('unavailable' in b for b in banner):
+            problems.append(f'[desktop] {lg} shows an unavailable banner: {banner}')
+        shot(pg, f'03-{lg.lower()}.png', full=True)
+    # NCAAB filter toggle
+    pg.click('.tab:has-text("NCAAB")')
+    before = pg.locator('.game').count()
+    pg.click('[data-act=filter][data-f=all]')
+    after = pg.locator('.game').count()
+    notes.append(f'NCAAB focus {before} → all {after}')
+
+    # open an NFL game with weather + injuries
+    pg.click('.tab:has-text("NFL")')
+    pg.click('.game:has-text("KC")')
+    pg.wait_for_selector('.sheet .call')
+    for need in ('.sheet .call-head', '.sheet .call-why li', '.sheet .cl-row', '.sheet .pick-card'):
+        if not pg.locator(need).count(): problems.append(f'[desktop] game page lacks {need}')
+    open_fold(pg, 'claude')
+    pg.wait_for_selector('.brk-head, .brk p', timeout=15000)
+    pg.wait_for_timeout(500)
+    shot(pg, '04-sheet-nfl.png')
+    body = pg.locator('.sheet-body')
+    sheet_h = body.evaluate('e => e.scrollHeight')
+    notes.append(f'sheet scrollHeight {sheet_h}')
+    body.evaluate('e => e.scrollTo(0, e.scrollHeight)')
+    pg.wait_for_timeout(300)
+    shot(pg, '04b-sheet-nfl-bottom.png')
+    sections = pg.eval_on_selector_all('.sheet .fold .ft', 'els => els.map(e => e.textContent.trim())')
+    notes.append(f'sheet sections: {sections}')
+    for want in ('Injuries', 'Every bet and the best prices', 'How we got this number', 'What the bet words mean'):
+        if want not in sections: problems.append(f'[desktop] game page lacks the {want} section')
+    pg.keyboard.press('Escape')
+    pg.wait_for_timeout(300)
+    assert pg.locator('.sheet').count() == 0, 'Esc should close the sheet'
+
+    # injured-QB game (ATL) and the live NBA game
+    pg.click('.game:has-text("ATL")')
+    pg.wait_for_selector('.sheet .call')
+    open_fold(pg, 'inj')
+    pg.wait_for_selector('.sheet .inj')
+    inj = pg.locator('.sheet .inj').inner_text()
+    notes.append('ATL injuries panel: ' + inj.replace('\n', ' | ')[:200])
+    pg.keyboard.press('Escape')
+    pg.click('.tab:has-text("NBA")')
+    pg.click('.game:has-text("PHX")')
+    pg.wait_for_selector('.sheet')
+    pg.wait_for_timeout(500)
+    shot(pg, '05-sheet-live.png')
+    pg.keyboard.press('Escape')
+
+    # light theme via settings
+    pg.click('[data-act=menu]')
+    pg.wait_for_selector('.menu')
+    pg.wait_for_timeout(400)
+    shot(pg, '06-menu.png')
+    pg.click('[data-act=theme][data-theme=light]')
+    pg.keyboard.press('Escape')
+    pg.click('.tab:has-text("Top plays")')
+    pg.wait_for_timeout(300)
+    shot(pg, '07-top-light.png')
+    pg.click('.play >> nth=0')
+    pg.wait_for_selector('.brk-head, .brk p', timeout=15000)
+    pg.wait_for_timeout(500)
+    shot(pg, '08-sheet-light.png')
+    pg.keyboard.press('Escape')
+    pg.click('[data-act=menu]')
+    pg.click('[data-act=theme][data-theme=system]')
+    pg.keyboard.press('Escape')
+
+    # refresh button keeps the page usable
+    pg.click('[data-act=refresh]')
+    pg.wait_for_timeout(2500)
+    notes.append('after refresh plays: %d' % pg.locator('.play').count())
+    cookies = ctx.cookies()
+    import urllib.request
+    calls = json.load(urllib.request.urlopen('http://127.0.0.1:9911/__calls'))
+    calls.pop('lastPacket', None)
+    ctx.close()
+
+    # --- mobile, dark
+    m = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
+                            timezone_id='America/Chicago', color_scheme='dark')
+    m.add_cookies(cookies)
+    wire(m)
+    mp = m.new_page()
+    watch(mp, 'mobile')
+    mp.goto(BASE + '/')
+    mp.wait_for_selector('.play, .empty', timeout=25000)
+    mp.wait_for_timeout(800)
+    sw = mp.evaluate('document.documentElement.scrollWidth')
+    if sw > 390:
+        problems.append(f'[mobile] horizontal overflow: scrollWidth {sw}')
+    shot(mp, '09-mobile-top.png')
+    shot(mp, '09b-mobile-top-full.png', full=True)
+    mp.click('.play >> nth=0')
+    mp.wait_for_selector('.sheet .call')
+    open_fold(mp, 'claude')
+    mp.wait_for_selector('.brk-head, .brk p', timeout=15000)
+    mp.wait_for_timeout(500)
+    shot(mp, '10-mobile-sheet.png')
+    mp.locator('.sheet-body').evaluate('e => e.scrollTo(0, 900)')
+    mp.wait_for_timeout(200)
+    shot(mp, '10b-mobile-sheet-2.png')
+    mp.keyboard.press('Escape')
+    tabs_fit = mp.evaluate("(() => { const t = document.querySelector('.tabs'); return t.scrollWidth <= t.clientWidth + 1; })()")
+    notes.append(f'mobile tabs all visible: {tabs_fit}')
+    mp.click('.tab:has-text("NFL")')
+    mp.wait_for_timeout(300)
+    sw = mp.evaluate('document.documentElement.scrollWidth')
+    if sw > 390:
+        problems.append(f'[mobile NFL] horizontal overflow: scrollWidth {sw}')
+    shot(mp, '11-mobile-nfl.png')
+    m.close()
+
+    browser.close()
+
+print(json.dumps({'notes': notes, 'calls': calls, 'problems': problems}, indent=2))

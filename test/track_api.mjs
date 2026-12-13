@@ -1,0 +1,194 @@
+// API checks for the pick tracker, run against the local harness (node test/run_local.mjs 8787 full).
+const B = process.env.BASE || 'http://127.0.0.1:8787';
+let cookie = '';
+let failed = 0, passed = 0;
+const ok = (cond, msg, extra) => { if (cond) { passed++; console.log('  ✓', msg); } else { failed++; console.log('  ✗', msg, extra !== undefined ? JSON.stringify(extra) : ''); } };
+async function call(path, { method = 'GET', body, raw } = {}) {
+  const r = await fetch(B + path, { method, headers: { cookie, ...(body ? { 'content-type': raw ? 'text/plain' : 'application/json' } : {}) }, body: body ? (raw ? body : JSON.stringify(body)) : undefined, redirect: 'manual' });
+  let data = null; try { data = await r.json(); } catch {}
+  return { status: r.status, data };
+}
+const lr = await fetch(B + '/api/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'password=' + encodeURIComponent('correct horse battery'), redirect: 'manual' });
+cookie = (lr.headers.get('set-cookie') || '').split(';')[0];
+ok(cookie.startsWith('ov_s='), 'signed in');
+
+const now = Date.now(), H = 3600e3;
+const base = (over) => ({ league: 'ncaab', home: 'DUKE', away: 'UNC', homeName: 'Duke Blue Devils', awayName: 'North Carolina Tar Heels', slate: '20261117', market: 'spread', side: 'home', line: -4.5, price: -110, label: 'DUKE −4.5', conf: 58, tier: 'solid', p: 0.56, edge: 0.04, ...over });
+const fut = base({ event: '9001', start: now + 2 * H, asof: now - 60e3, mv: 'ncaab 4.0' });
+const passPick = base({ event: '9002', start: now + 2 * H, asof: now - 60e3, tier: 'pass', conf: 40 });
+const passDone = base({ event: '9007', start: now - 3 * H, asof: now - 3 * H - 10 * 60e3, side: 'away', line: 17.5, label: 'RUTG +17.5', price: -109, tier: 'pass', conf: 42, edge: 0.17 });
+const passNoSide = base({ event: '9008', start: now + 2 * H, asof: now - 60e3, tier: 'pass', conf: 0, edge: -0.01 });
+const late = base({ event: '9003', start: now - 3 * H, asof: now - 60e3 });
+const backfill = base({ event: '9004', start: now - 3 * H, asof: now - 3 * H - 10 * 60e3, market: 'total', side: 'over', line: 140.5, label: 'Over 140.5', tier: 'strong', conf: 67, price: 105 });
+const fav = base({ event: '9005', start: now - 4 * H, asof: now - 5 * H, market: 'ml', side: 'away', line: null, label: 'UNC ML', tier: 'lean', conf: 48, price: -150 });
+
+console.log('config + guards');
+let r = await call('/api/config');
+ok(r.data && r.data.track === true, 'config reports the tracker on', r.data);
+r = await call('/api/track/sync', { method: 'POST', body: 'x', raw: true });
+ok(r.status === 400, 'non-JSON body is refused', r.status);
+
+console.log('logging picks');
+r = await call('/api/track/sync', { method: 'POST', body: { picks: [fut, passPick, passNoSide, late, backfill, fav, passDone] } });
+ok(r.status === 200 && r.data.picks === 5, 'keeps Lean+ picks and passes that still have a side; drops a sideless pass and the after-kickoff pick', r.data);
+r = await call('/api/track/stats?src=model&days=0');
+ok(r.data.pending.length === 5 && r.data.total === 5, 'five pending model picks (two are passes)', { pending: r.data.pending.length, total: r.data.total });
+const unitsOf = id => (r.data.pending.find(x => x.id === id) || {}).u;
+ok(unitsOf('m:ncaab:9004') === 2 && unitsOf('m:ncaab:9001') === 1 && unitsOf('m:ncaab:9005') === 0.5, 'units by tier: Strong 2u, Solid 1u, Lean 0.5u', r.data.pending.map(x => [x.id, x.u]));
+ok(unitsOf('m:ncaab:9002') === 0 && unitsOf('m:ncaab:9007') === 0, 'passes are logged at 0u', r.data.pending.map(x => [x.id, x.u]));
+const mvOf = id => (r.data.pending.find(x => x.id === id) || {}).mv;
+ok(mvOf('m:ncaab:9001') === 'ncaab 4.0' && mvOf('m:ncaab:9004') == null, 'each pick keeps the sport model that made it', r.data.pending.map(x => [x.id, x.mv]));
+ok(Array.isArray(r.data.models) && r.data.models.some(x => x.k === 'ncaab 4.0' && x.n === 1) && r.data.models.some(x => x.k === 'ncaab old' && x.n === 4), 'stats by model version (older picks under "old")', r.data.models);
+r = await call('/api/track/sync', { method: 'POST', body: { picks: [{ ...passPick, mv: 'drop table picks; --' }] } });
+r = await call('/api/track/stats?src=model&days=0');
+ok(mvOf('m:ncaab:9002') == null, 'a malformed model version is not stored', r.data.pending.map(x => [x.id, x.mv]));
+
+console.log('locked when first shown');
+await call('/api/track/sync', { method: 'POST', body: { picks: [{ ...fut, label: 'OLD VIEW', asof: now - 10 * 60e3 }] } });
+r = await call('/api/track/stats?src=model&days=0');
+const row = id => r.data.pending.find(x => x.id === id) || {};
+ok(row('m:ncaab:9001').lb === 'DUKE −4.5', 'an older view does not overwrite the pick');
+await call('/api/track/sync', { method: 'POST', body: { picks: [{ ...fut, line: -5.5, label: 'DUKE −5.5', asof: now }] } });
+r = await call('/api/track/stats?src=model&days=0');
+ok(row('m:ncaab:9001').lb === 'DUKE −4.5', 'a newer view from the same model version does not move a locked pick', row('m:ncaab:9001'));
+await call('/api/track/sync', { method: 'POST', body: { picks: [{ ...fut, line: -6, label: 'DUKE −6', mv: 'ncaab 6.0', why: 'Our number: DUKE by 9.6. DraftKings: DUKE −6.', asof: now + 500 }] } });
+r = await call('/api/track/stats?src=model&days=0');
+ok(row('m:ncaab:9001').lb === 'DUKE −6' && row('m:ncaab:9001').mv === 'ncaab 6.0' && /DUKE by 9.6/.test(row('m:ncaab:9001').wy), "a newer model version's first pick replaces an older version's, with its reason", row('m:ncaab:9001'));
+await call('/api/track/sync', { method: 'POST', body: { picks: [{ ...fut, line: -7, label: 'DUKE −7', mv: 'ncaab 6.0', asof: now + 900 }] } });
+r = await call('/api/track/stats?src=model&days=0');
+ok(row('m:ncaab:9001').lb === 'DUKE −6' && row('m:ncaab:9001').at === now + 500, 'and is then locked at its first line and time', row('m:ncaab:9001'));
+await call('/api/track/sync', { method: 'POST', body: { picks: [{ ...backfill, label: 'CHANGED', asof: now }] } });
+r = await call('/api/track/stats?src=model&days=0');
+ok(row('m:ncaab:9004').lb === 'Over 140.5', 'a pick cannot change after kickoff');
+
+console.log('no withdrawals; older versions retire');
+await call('/api/track/sync', { method: 'POST', body: { clear: [{ id: 'm:ncaab:9001', asof: now + 1000 }] } });
+r = await call('/api/track/stats?src=model&days=0');
+ok(!!r.data.pending.find(x => x.id === 'm:ncaab:9001'), 'a withdrawal (from an old page) no longer removes a pick');
+await call('/api/track/sync', { method: 'POST', body: { retire: [{ id: 'm:ncaab:9001', mv: 'ncaab 6.0' }] } });
+r = await call('/api/track/stats?src=model&days=0');
+ok(!!r.data.pending.find(x => x.id === 'm:ncaab:9001'), "the current version's pick is never retired");
+const oldV = base({ event: '9010', start: now + 3 * H, asof: now - 60e3, mv: 'ncaab 5.0', label: 'OLD 5.0 PICK' });
+await call('/api/track/sync', { method: 'POST', body: { picks: [oldV] } });
+r = await call('/api/track/sync', { method: 'POST', body: { retire: [{ id: 'm:ncaab:9010', mv: 'ncaab 6.0' }, { id: 'bad id', mv: 'ncaab 6.0' }] } });
+ok(r.data.retired === 1, 'only well-formed retirements are accepted', r.data);
+r = await call('/api/track/stats?src=model&days=0');
+ok(!r.data.pending.find(x => x.id === 'm:ncaab:9010'), "an older version's pick for a game the new model passes is retired before the game");
+
+console.log('closing lines');
+const lines = (asof, l) => ({ lines: [{ id: 'm:ncaab:9001', asof, l }] });
+r = await call('/api/track/sync', { method: 'POST', body: lines(now + 1000, { sh: -7.5, shp: -115, sap: -105, tl: 141.5, top: -110, tup: -110, mh: -300, ma: 240 }) });
+ok(r.data.lines === 1, 'takes the current lines', r.data);
+r = await call('/api/track/stats?src=model&days=0');
+ok(row('m:ncaab:9001').cl === -7.5 && row('m:ncaab:9001').cp === -115, "keeps the pick's own side of the line (home −7.5, −115)", row('m:ncaab:9001'));
+await call('/api/track/sync', { method: 'POST', body: lines(now + 500, { sh: -5, shp: -110, sap: -110 }) });
+await call('/api/track/sync', { method: 'POST', body: lines(now + 3 * H, { sh: -9, shp: -110, sap: -110 }) });
+r = await call('/api/track/stats?src=model&days=0');
+ok(row('m:ncaab:9001').cl === -7.5, 'an older view or one from after the start does not change the close', row('m:ncaab:9001'));
+r = await call('/api/track/open');
+ok(Array.isArray(r.data.locked) && r.data.locked.some(x => x.id === 'm:ncaab:9001' && x.cl === -7.5 && x.mv === 'ncaab 6.0' && /DUKE/.test(x.why))
+  && !r.data.locked.some(x => x.id === 'm:ncaab:9002' || x.id === 'm:ncaab:9010'), "open list carries the locked picks for every device (no passes, nothing retired)", r.data.locked);
+
+console.log('my bets');
+const myBet = base({ event: '9004', start: now - 3 * H, market: 'total', side: 'over', line: 141.5, price: -105, label: 'Over 141.5', units: 1.5, tier: 'strong', asof: now - 4 * H });
+r = await call('/api/track/bet', { method: 'POST', body: { op: 'save', bet: myBet } });
+ok(r.status === 200 && r.data.bet && r.data.bet.units === 1.5 && r.data.bet.id === 'u:ncaab:9004:total:over', 'saves a bet with my own stake', r.data);
+r = await call('/api/track/bet', { method: 'POST', body: { op: 'save', bet: { ...myBet, price: -50 } } });
+ok(r.status === 400, 'refuses a price that is not American odds', r.status);
+r = await call('/api/track/bet', { method: 'POST', body: { op: 'save', bet: { ...myBet, event: '9006', market: 'spread', side: 'away', line: 3, label: 'UNC +3', units: 1 } } });
+ok(r.status === 200, 'saves a second bet');
+r = await call('/api/track/bet', { method: 'POST', body: { op: 'remove', id: 'u:ncaab:9006:spread:away' } });
+ok(r.status === 200, 'removes a bet');
+r = await call('/api/track/open');
+ok(r.data.mine.length === 1 && r.data.mine[0].id === 'u:ncaab:9004:total:over', 'open list shows my remaining bet', r.data.mine.map(x => x.id));
+ok(r.data.open.map(x => x.id).sort().join() === ['m:ncaab:9004', 'm:ncaab:9005', 'm:ncaab:9007', 'u:ncaab:9004:total:over'].sort().join(), 'open list: started, ungraded picks only', r.data.open.map(x => x.id));
+
+console.log('grading');
+r = await call('/api/track/grade', { method: 'POST', body: { grades: [
+  { id: 'm:ncaab:9004', r: 'won', hs: 75, as: 70, cl: { tl: 142.5, top: -110, tup: -110 } }, { id: 'm:ncaab:9005', r: 'lost', hs: 75, as: 70, cl: { mh: -170, ma: 145 } },
+  { id: 'u:ncaab:9004:total:over', r: 'won', hs: 75, as: 70 }, { id: 'm:ncaab:9001', r: 'won', hs: 1, as: 0 }, { id: 'bogus', r: 'won', hs: 1, as: 0 },
+  { id: 'm:ncaab:9007', r: 'won', hs: 85, as: 73 },
+] } });
+ok(r.data.graded === 5, 'accepts well-formed grades only', r.data);
+await call('/api/track/grade', { method: 'POST', body: { grades: [{ id: 'm:ncaab:9004', r: 'lost', hs: 0, as: 9 }] } });
+r = await call('/api/track/stats?src=model&days=0');
+const g4 = r.data.graded.find(x => x.id === 'm:ncaab:9004'), g5 = r.data.graded.find(x => x.id === 'm:ncaab:9005');
+ok(g4 && g4.r === 'won' && Math.abs(g4.net - 2.1) < 1e-9, 'Strong +105 win pays 2.1u and stays graded', g4);
+ok(g5 && g5.r === 'lost' && g5.net === -0.5, 'Lean loss costs 0.5u', g5);
+ok(!!r.data.pending.find(x => x.id === 'm:ncaab:9001'), 'a future game cannot be graded early');
+const s = r.data.summary;
+ok(s.w === 2 && s.l === 1 && s.pend === 2 && s.gu === 2 && s.pu === 1 && Math.abs(s.net - 1.6) < 1e-9 && s.risked === 2.5, 'summary: record 2–1 counts the pass; +1.6u on 2.5u risked from the 2 unit picks; 2 pending (1 a pass)', s);
+ok(r.data.tiers.length === 4 && r.data.daily.length === 1 && Math.abs(r.data.daily[0].net - 1.6) < 1e-9 && r.data.daily[0].w === 2 && r.data.daily[0].l === 1, 'tier groups and daily series: 2–1 that day, +1.6u', { tiers: r.data.tiers, daily: r.data.daily });
+const passRow = r.data.tiers.find(x => x.k === 'pass'), g7 = r.data.graded.find(x => x.id === 'm:ncaab:9007');
+ok(passRow && passRow.n === 2 && passRow.w === 1 && !passRow.risked && !passRow.net, 'passes get their own 0u tier row: 1–0, nothing risked', passRow);
+ok(g7 && g7.r === 'won' && g7.u === 0 && !g7.net, 'a winning pass shows in results at 0u', g7);
+const lgRow = r.data.leagues.find(x => x.k === 'ncaab'), mkRow = r.data.markets.find(x => x.k === 'spread');
+ok(lgRow && lgRow.w === 2 && lgRow.l === 1 && Math.abs(lgRow.net - 1.6) < 1e-9 && mkRow && mkRow.w === 1 && !mkRow.risked, 'league and bet-type records count the pass; its units stay at 0', { lgRow, mkRow });
+const cv = r.data.clv || {};
+ok(cv.n === 2 && cv.beat === 1 && cv.worse === 1 && !cv.spread_n, 'beat the close, graded picks only: 1 of 2 (over 140.5 → 142.5; the favorite drifted to +145)', cv);
+const c4 = r.data.graded.find(x => x.id === 'm:ncaab:9004');
+ok(c4 && c4.cl === 142.5, "DraftKings' final total comes with the grade", c4);
+r = await call('/api/track/stats?src=mine&days=7');
+ok(r.data.summary.w === 1 && Math.abs(r.data.summary.net - 1.5 * 100 / 105) < 1e-3, 'my bets are graded on my own stake and price', r.data.summary);
+r = await call('/api/track/stats?src=model&days=7');
+ok(r.status === 200 && r.data.days === 7, 'range filter works');
+
+console.log('combos');
+const leg = (o) => ({ lg: 'ncaab', slate: '20261117', home: 'DUKE', away: 'UNC', ...o });
+const combo = { id: 'x:test01', label: '3-pick combo', units: 1, price: 600, legs: [
+  leg({ ev: '9004', start: now - 3 * H, market: 'spread', side: 'home', line: -4.5, label: 'DUKE −4.5' }),
+  leg({ ev: '9005', start: now - 4 * H, market: 'ml', side: 'away', label: 'UNC ML' }),
+  { lg: 'ncaaf', market: 'prop', label: 'Wayne Knight (UCLA)' },
+] };
+r = await call('/api/track/bet', { method: 'POST', body: { op: 'combo', combo: { ...combo, legs: combo.legs.slice(0, 1) } } });
+ok(r.status === 400, 'a one-pick combo is refused', r.status);
+r = await call('/api/track/bet', { method: 'POST', body: { op: 'combo', combo } });
+ok(r.status === 200 && r.data.combo && r.data.combo.mk === 'combo' && r.data.combo.u === 1, 'saves a combo', r.data);
+r = await call('/api/track/bet', { method: 'POST', body: { op: 'combo', combo } });
+ok(r.status === 200, 'saving the same combo again updates it instead of duplicating');
+r = await call('/api/track/open');
+const oc = r.data.open.find(x => x.id === 'x:test01');
+ok(oc && JSON.parse(oc.legs).length === 3, 'open list carries the combo and its picks', oc);
+r = await call('/api/track/grade', { method: 'POST', body: { combos: [{ id: 'x:test01', legs: [{ i: 0, r: 'won', hs: 75, as: 70 }] }] } });
+ok(r.data.combos === 1, 'grades one pick', r.data);
+const comboRow = async () => (await call('/api/track/stats?src=mine&days=0')).data;
+let st = await comboRow();
+ok(st.pending.some(x => x.id === 'x:test01'), 'combo stays pending while picks are open');
+await call('/api/track/bet', { method: 'POST', body: { op: 'leg', id: 'x:test01', i: 2, r: 'won' } });
+await call('/api/track/grade', { method: 'POST', body: { combos: [{ id: 'x:test01', legs: [{ i: 1, r: 'won', hs: 70, as: 75 }, { i: 0, r: 'lost', hs: 0, as: 0 }] }] } });
+st = await comboRow();
+let g = st.graded.find(x => x.id === 'x:test01');
+ok(g && g.r === 'won' && Math.abs(g.net - 6) < 1e-9, 'all picks hit: +600 on 1u pays 6u, and a graded pick is not re-graded', g && { r: g.r, net: g.net });
+await call('/api/track/bet', { method: 'POST', body: { op: 'leg', id: 'x:test01', i: 2, r: 'clear' } });
+st = await comboRow();
+ok(st.pending.some(x => x.id === 'x:test01'), 'undoing a Hit puts the combo back to pending');
+await call('/api/track/bet', { method: 'POST', body: { op: 'leg', id: 'x:test01', i: 2, r: 'lost' } });
+st = await comboRow();
+g = st.graded.find(x => x.id === 'x:test01');
+ok(g && g.r === 'lost' && g.net === -1, 'one miss loses the combo', g && { r: g.r, net: g.net });
+ok(st.markets.some(x => x.k === 'combo'), 'combos show up by bet type');
+r = await call('/api/track/bet', { method: 'POST', body: { op: 'remove', id: 'x:test01' } });
+st = await comboRow();
+ok(r.status === 200 && !st.graded.some(x => x.id === 'x:test01'), 'removes a combo');
+
+console.log('current vs earlier models');
+{
+  const all = (await call('/api/track/stats?src=model&days=0')).data;
+  const rowsOf = d => [...(d.pending || []), ...(d.graded || [])];
+  const cur = (await call('/api/track/stats?src=model&days=0&set=cur&mv=' + encodeURIComponent('ncaab 6.0|nba 9.9'))).data;
+  const old = (await call('/api/track/stats?src=model&days=0&set=old&mv=' + encodeURIComponent('ncaab 6.0|nba 9.9'))).data;
+  ok(rowsOf(cur).length > 0 && rowsOf(cur).every(x => x.mv === 'ncaab 6.0'), 'current models: only picks from the models named', rowsOf(cur).map(x => [x.id, x.mv]));
+  ok(rowsOf(old).length > 0 && rowsOf(old).every(x => x.mv !== 'ncaab 6.0'), 'earlier models: every other pick, including ones from before sport models', rowsOf(old).map(x => [x.id, x.mv]));
+  ok(cur.total + old.total === all.total && (cur.summary.n || 0) + (old.summary.n || 0) === (all.summary.n || 0), 'the two views add up to the combined one', { cur: cur.total, old: old.total, all: all.total });
+  const sum = (a, b) => Math.round(((Number(a) || 0) + (Number(b) || 0)) * 1e4) / 1e4;
+  ok(sum(cur.summary.net, old.summary.net) === Math.round((Number(all.summary.net) || 0) * 1e4) / 1e4, 'units add up too', { cur: cur.summary.net, old: old.summary.net, all: all.summary.net });
+  ok(!(old.models || []).some(x => x.k === 'ncaab 6.0') && (cur.models || []).every(x => x.k === 'ncaab 6.0'), 'by-model rows follow the split', { cur: cur.models, old: (old.models || []).map(x => x.k) });
+  const bad = (await call('/api/track/stats?src=model&days=0&set=cur&mv=' + encodeURIComponent("x' OR 1=1 --|NCAAB 6.0"))).data;
+  ok(bad.total === 0 && bad.mv.length === 0, 'model names that are not "league x.y" are ignored', { total: bad.total, mv: bad.mv });
+  const mine = (await call('/api/track/stats?src=mine&days=0&set=cur&mv=' + encodeURIComponent('ncaab 6.0'))).data;
+  const mineAll = (await call('/api/track/stats?src=mine&days=0')).data;
+  ok(mine.total === mineAll.total && mine.set === '', 'My bets ignore the model split', { mine: mine.total, all: mineAll.total });
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
