@@ -21,10 +21,10 @@ export const LEAGUE_ORDER = ['nfl', 'ncaaf', 'nba', 'ncaab', 'nhl'];
 // Confidence sets the ceiling for a grade; how many sources back the pick decides whether it
 // holds (see gradeTier).
 export const TIERS = [
-  { key: 'strong', label: 'Strong', min: 68 },
-  { key: 'solid',  label: 'Solid',  min: 58 },
-  { key: 'lean',   label: 'Lean',   min: 48 },
-  { key: 'pass',   label: 'Pass',   min: 0 },
+  { key: 'strong', label: '★★★', min: 68 },
+  { key: 'solid',  label: '★★',  min: 58 },
+  { key: 'lean',   label: '★',   min: 48 },
+  { key: 'pass',   label: 'No bet', min: 0 },
 ];
 export function tierFor(conf) {
   if (conf == null) return { key: 'none', label: 'No line' };
