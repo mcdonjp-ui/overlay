@@ -17,7 +17,8 @@ const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); r
 const dayStart = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 const footballSeason = d => (d.getMonth() >= 5 ? d.getFullYear() : d.getFullYear() - 1);
 const endYearSeason = d => (d.getMonth() >= 7 ? d.getFullYear() + 1 : d.getFullYear());
-const pct = p => (p == null || !Number.isFinite(p) ? '–' : `${Math.round(p * 100)}%`);
+// Nothing is certain: show 99%+ and <1% rather than 100% and 0%.
+const pct = p => (p == null || !Number.isFinite(p) ? '–' : p >= 0.995 ? '99%+' : p <= 0.005 ? '<1%' : `${Math.round(p * 100)}%`);
 const signed = (x, d = 1) => (x == null || !Number.isFinite(x) ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d));
 const fmtNum = (x, d = 1) => (x == null || !Number.isFinite(x) ? '–' : Number(x).toFixed(d).replace(/\.0$/, ''));
 const gkey = g => `${g.league}:${g.id}`;
