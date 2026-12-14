@@ -2,10 +2,13 @@
 // or reads the clock, so the same games always give the same ratings.
 //
 // College basketball: KenPom-style adjusted efficiency (points scored and allowed per 100
-// possessions) and tempo, from the score and possessions of every Division I game (Bart Torvik's
-// season game file). Each game is adjusted for the opponent and home court, older games count a
-// little less, and last season's final ratings, pulled a quarter of the way back to average,
-// start every team off worth four games.
+// possessions) and tempo, from the score, possessions and box score of every Division I game
+// (Bart Torvik's season game file). Each game is adjusted for the opponent and home court, older
+// games count a little less, and last season's final ratings, pulled a quarter of the way back to
+// average, start every team off worth four games.
+// 4.3 (college basketball 7.0): shooting luck comes out first. Half of the gap between a team's
+// threes and free throws in a game and its own season rate (shrunk toward the league's) is taken
+// back off its points, since a hot or cold shooting night says little about the next game.
 // NFL: a points-margin rating. Each team's margins, adjusted for the opponent and home field,
 // starting from half of last season's rating worth three games.
 //
@@ -15,7 +18,20 @@
 
 // ---------------------------------------------------------------- college basketball
 // Torvik's super_sked rows: [1] date M/D/YY, [3] matchup ("A at B" when B is home, "A vs. B" on a
-// neutral floor), [8] first team, [14] second team, [25] possessions, [27] / [28] points.
+// neutral floor), [8] first team, [14] second team, [25] possessions, [27] / [28] points, [50] the
+// box score ("date,minutes,team,team," then FGM FGA 3PM 3PA FTM FTA OREB DREB REB AST STL BLK TO PF
+// PTS for each team).
+const BOX = ['fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'orb', 'drb', 'reb', 'ast', 'stl', 'blk', 'to', 'pf', 'pts'];
+function boxOf(r, g) {
+  const b = String(r[50] || '').split(',');
+  if (b.length < 34) return;
+  const s1 = {}, s2 = {};
+  BOX.forEach((k, i) => { s1[k] = Number(b[4 + i]); s2[k] = Number(b[19 + i]); });
+  if (!BOX.every(k => Number.isFinite(s1[k]) && Number.isFinite(s2[k]))) return;
+  // The box names its teams; line them up with t1/t2 and check the points.
+  if (b[2] === g.t1 && b[3] === g.t2 && s1.pts === g.p1 && s2.pts === g.p2) { g.b1 = s1; g.b2 = s2; }
+  else if (b[2] === g.t2 && b[3] === g.t1 && s1.pts === g.p2 && s2.pts === g.p1) { g.b1 = s2; g.b2 = s1; }
+}
 export function torvikGameLogs(rows) {
   const out = [];
   for (const r of Array.isArray(rows) ? rows : []) {
@@ -27,7 +43,9 @@ export function torvikGameLogs(rows) {
     if (!(p1 > 0 && p2 > 0 && poss > 40 && poss < 100)) continue;
     const date = `20${y.padStart(2, '0')}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
-    out.push({ date, t1: String(r[8]), t2: String(r[14]), home: / at /.test(String(r[3])) ? 't2' : null, p1, p2, poss });
+    const g = { date, t1: String(r[8]), t2: String(r[14]), home: / at /.test(String(r[3])) ? 't2' : null, p1, p2, poss };
+    boxOf(r, g);
+    out.push(g);
   }
   return out;
 }
@@ -37,16 +55,40 @@ export function d1From(logs, min = 12) {
   for (const g of logs) for (const t of [g.t1, g.t2]) c.set(t, (c.get(t) || 0) + 1);
   return new Set([...c].filter(([, n]) => n >= min).map(([t]) => t));
 }
-export const EFF = { hca: 2.4, tau: 60, floor: 0.4, k: 4, keep: 0.75, newGap: 6, pk0: 2, iters: 20 };
+export const EFF = { hca: 2.4, tau: 60, floor: 0.4, k: 4, keep: 0.75, newGap: 6, pk0: 2, iters: 20,
+  // shooting luck: share of the gap taken off (a3 threes, aft free throws), and how many attempts of
+  // the league's rate each team's own rate starts with (k3, kft)
+  luck: { a3: 0.5, aft: 0.5, k3: 250, kft: 100 } };
+// Each game's points with shooting luck taken out (see above), from each team's rates in the games
+// before asOf. Returns a function game -> [points 1, points 2]; games without a box keep their score.
+export function luckPoints(games, asOf, v = EFF.luck) {
+  const cut = asOf ? Date.parse(asOf) : Infinity, S = new Map();
+  let l3m = 0, l3a = 0, lfm = 0, lfa = 0;
+  const add = (t, b) => {
+    let s = S.get(t); if (!s) S.set(t, s = { tpm: 0, tpa: 0, ftm: 0, fta: 0 });
+    s.tpm += b.tpm; s.tpa += b.tpa; s.ftm += b.ftm; s.fta += b.fta; l3m += b.tpm; l3a += b.tpa; lfm += b.ftm; lfa += b.fta;
+  };
+  for (const g of games) if (g.b1 && g.b2 && Date.parse(g.date) < cut) { add(g.t1, g.b1); add(g.t2, g.b2); }
+  if (!(l3a > 0 && lfa > 0)) return g => [g.p1, g.p2];
+  const L3 = l3m / l3a, LF = lfm / lfa, none = { tpm: 0, tpa: 0, ftm: 0, fta: 0 };
+  const adj = (p, b, t) => {
+    const s = S.get(t) || none;
+    const x3 = (s.tpm + v.k3 * L3) / (s.tpa + v.k3), xf = (s.ftm + v.kft * LF) / (s.fta + v.kft);
+    return p - v.a3 * 3 * (b.tpm - b.tpa * x3) - v.aft * (b.ftm - b.fta * xf);
+  };
+  return g => (g.b1 && g.b2 ? [adj(g.p1, g.b1, g.t1), adj(g.p2, g.b2, g.t2)] : [g.p1, g.p2]);
+}
 // games: from torvikGameLogs. opt: {asOf 'YYYY-MM-DD' (games before it), d1 (Set), prior (Map name ->
-// {o, d, t}), and the EFF settings}. Returns {teams: Map name -> {o, d, t, n}, lgE, lgT, hca}.
-export function solveEfficiency(games, opt = {}) {
+// {o, d, t}), and the EFF settings}. pts: each game's points (default: the score).
+// Returns {teams: Map name -> {o, d, t, n}, lgE, lgT, hca}.
+export function solveEfficiency(games, opt = {}, pts = g => [g.p1, g.p2]) {
   const o = { ...EFF, ...opt };
   const asOf = o.asOf ? Date.parse(o.asOf) : Infinity;
   const G = games.filter(g => Date.parse(g.date) < asOf && (!o.d1 || (o.d1.has(g.t1) && o.d1.has(g.t2))));
   if (!G.length) return null;
+  const P = G.map(pts);
   let lgE = 0, lgT = 0;
-  for (const g of G) { lgE += 50 * (g.p1 + g.p2) / g.poss; lgT += g.poss; }
+  G.forEach((g, i) => { lgE += 50 * (P[i][0] + P[i][1]) / g.poss; lgT += g.poss; });
   lgE /= G.length; lgT /= G.length;
   const teams = new Map();
   const T = name => {
@@ -61,13 +103,14 @@ export function solveEfficiency(games, opt = {}) {
     return t;
   };
   const now = Number.isFinite(asOf) ? asOf : Math.max(...G.map(g => Date.parse(g.date))) + 864e5;
-  for (const g of G) {
+  G.forEach((g, i) => {
     const age = (now - Date.parse(g.date)) / 864e5;
     const w = o.floor + (1 - o.floor) * Math.exp(-age / o.tau);
     const h1 = g.home === 't2' ? -1 : 0; // the first team is the visitor in "A at B"
-    T(g.t1).games.push({ opp: g.t2, o: 100 * g.p1 / g.poss - h1 * o.hca, d: 100 * g.p2 / g.poss + h1 * o.hca, pace: g.poss, w });
-    T(g.t2).games.push({ opp: g.t1, o: 100 * g.p2 / g.poss + h1 * o.hca, d: 100 * g.p1 / g.poss - h1 * o.hca, pace: g.poss, w });
-  }
+    const [q1, q2] = P[i];
+    T(g.t1).games.push({ opp: g.t2, o: 100 * q1 / g.poss - h1 * o.hca, d: 100 * q2 / g.poss + h1 * o.hca, pace: g.poss, w });
+    T(g.t2).games.push({ opp: g.t1, o: 100 * q2 / g.poss + h1 * o.hca, d: 100 * q1 / g.poss - h1 * o.hca, pace: g.poss, w });
+  });
   for (let it = 0; it < o.iters; it++) {
     const next = new Map();
     for (const [name, t] of teams) {
@@ -87,7 +130,7 @@ export function solveEfficiency(games, opt = {}) {
 // Last season's final ratings (every game counted the same), pulled toward average: next season's start.
 export function efficiencyPrior(logs, keep = EFF.keep) {
   const d1 = d1From(logs);
-  const R = solveEfficiency(logs, { d1, tau: 1e9, floor: 1, newGap: 0, pk0: 1 });
+  const R = solveEfficiency(logs, { d1, tau: 1e9, floor: 1, newGap: 0, pk0: 1 }, luckPoints(logs));
   if (!R) return null;
   const p = new Map();
   for (const [n, t] of R.teams) p.set(n, { o: R.lgE + keep * (t.o - R.lgE), d: R.lgE + keep * (t.d - R.lgE), t: R.lgT + keep * (t.t - R.lgT) });
@@ -96,7 +139,7 @@ export function efficiencyPrior(logs, keep = EFF.keep) {
 // This season's ratings: Division I is last season's teams plus anyone with six games this season.
 export function currentEfficiency(logs, prior, asOf) {
   const d1 = new Set([...(prior ? prior.keys() : []), ...d1From(logs, 6)]);
-  return solveEfficiency(logs, { d1, prior, asOf });
+  return solveEfficiency(logs, { d1, prior, asOf }, luckPoints(logs, asOf));
 }
 // Projected home margin and total from two teams' ratings; the home edge is the solver's
 // (per 100 possessions each way) at the game's expected possessions.

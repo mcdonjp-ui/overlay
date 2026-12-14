@@ -562,7 +562,7 @@ export function projectGame(input) {
   }
 
   // ---- the pick (see pickFor)
-  const best = pickFor(S, input, { margin, total: proj.total, pHome, trust });
+  const best = pickFor(S, input, { margin, total: proj.total, pHome, trust, pickable: out.pickable !== false });
   return { ok: true, proj, bets, best, model, quality: { side: qSide, total: qTotal },
     winner: { side: pHome >= 0.5 ? 'home' : 'away', p: Math.max(pHome, 1 - pHome) } };
 }
@@ -664,9 +664,13 @@ function makePick(S, labels, b) {
 //     DraftKings' spread that picks like it beat DraftKings' early lines in past games (the
 //     sport's `edge.spread` rules carry their records). Those lines tend to move toward our
 //     number before the game, which is why a pick is locked at the line it first appears with.
+//     4.3: a rule can set separate cutoffs (and records) for underdogs and favorites ({dog, fav}).
 //  2. A market pattern with a long record (the sport's `angles`). One that backs a pick from step
 //     1 lifts it a grade. On its own it keeps its grade when our number leans the same way, drops
-//     one when our number is about even, and is skipped when our number disagrees.
+//     one when our number is about even, and is skipped when our number disagrees; in a sport with
+//     `patternsBoostOnly` (college basketball 7.0) it never picks on its own.
+// A sport's projection can say it isn't the tested model (pickable: false, e.g. its own ratings
+// failed to load); then nothing is picked from the number.
 // Favorites stay possible picks: a spread on a favorite like any other, and in hockey a moneyline
 // favorite when our win chance beats DraftKings' by the sport's margin. A moneyline is never Strong.
 const UP = { lean: 'solid', solid: 'strong', strong: 'strong' };
@@ -695,25 +699,26 @@ export function pickFor(S, input, P) {
   const E = (S && S.edge) || {}, X = linesOf(input), md = monthDay(input.date);
   let best = null;
   // 1. our number against the spread
-  const rule = X.spread && ruleFor(E.spread, md);
+  const rule = X.spread && P.pickable !== false && ruleFor(E.spread, md);
   if (rule && Number.isFinite(P.margin)) {
     const gapHome = P.margin + X.spread.home; // above 0: the home side is worth more than its line
     const side = gapHome > 0 ? 'home' : 'away', gap = Math.abs(gapHome);
-    const key = rule.solid != null && gap >= rule.solid ? 'solid' : gap >= rule.lean ? 'lean' : null;
+    const line = side === 'home' ? X.spread.home : -X.spread.home;
+    const R = (line > 0 ? rule.dog : rule.fav) || rule; // the underdog's or the favorite's cutoffs
+    const key = R.lean == null ? null : R.solid != null && gap >= R.solid ? 'solid' : gap >= R.lean ? 'lean' : null;
     if (key) {
-      const line = side === 'home' ? X.spread.home : -X.spread.home;
-      const rec = rule.rec[key];
+      const rec = R.rec[key];
       // Its win chance leans on our projection (the sport's model share, P.trust) over the price.
       const price = side === 'home' ? X.spread.homePrice : X.spread.awayPrice, other = side === 'home' ? X.spread.awayPrice : X.spread.homePrice;
       const L = LEAGUES[S.league], cp = coverProbs(side === 'home' ? P.margin : -P.margin, L.sigM, line);
       const pm = cp.win + cp.lose > 0 ? cp.win / (cp.win + cp.lose) : 0.5, fair = noVig(price, other);
       const tr = Number.isFinite(P.trust) ? clamp(P.trust, 0, 1) : 1;
       best = makePick(S, labels, { market: 'spread', side, line, price, p: tr * pm + (1 - tr) * fair, pModel: pm, pFair: fair, tier: key, basis: 'number',
-        why: { kind: 'spread', our: r1(side === 'home' ? P.margin : -P.margin), line, gap: r1(gap), cut: key === 'solid' ? rule.solid : rule.lean, rec, about: rule.about || '' } });
+        why: { kind: 'spread', our: r1(side === 'home' ? P.margin : -P.margin), line, gap: r1(gap), cut: key === 'solid' ? R.solid : R.lean, rec, about: rule.about || '', dog: rule.dog || rule.fav ? line > 0 : null } });
     }
   }
   // 1b. a moneyline favorite our win chance backs (sports that allow it)
-  if (!best && E.mlFav && X.ml && Number.isFinite(P.pHome) && X.ml.home !== X.ml.away) {
+  if (!best && P.pickable !== false && E.mlFav && X.ml && Number.isFinite(P.pHome) && X.ml.home !== X.ml.away) {
     const side = X.ml.home < X.ml.away ? 'home' : 'away', price = X.ml[side];
     if (price >= E.mlFav.lo && price <= E.mlFav.hi) {
       const fair = noVig(price, X.ml[side === 'home' ? 'away' : 'home']), pm = side === 'home' ? P.pHome : 1 - P.pHome, gap = pm - fair;
@@ -730,7 +735,7 @@ export function pickFor(S, input, P) {
     if (best && t.market === best.market && t.side === best.side) {
       best.tier = TIERS.find(x => x.key === cap(UP[best.tier.key]));
       best.angle = angleOf(A);
-    } else if (!best) {
+    } else if (!best && !S.patternsBoostOnly) {
       // How far our own number leans toward the pattern's bet: points for spreads and totals,
       // win chance for moneylines.
       let lean = null;

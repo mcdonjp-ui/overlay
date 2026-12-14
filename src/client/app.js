@@ -426,15 +426,15 @@ const r2 = x => Math.round(x * 100) / 100;
 async function loadOverlayNcaab(season, fresh) {
   const key = `ov:ovb:${season}`;
   const cached = LS.get(key);
-  if (cached && cached.v === 1 && !fresh && Date.now() - cached.at < 6 * 3600e3) return cached;
+  if (cached && cached.v === 2 && !fresh && Date.now() - cached.at < 6 * 3600e3) return cached;
   try {
     const pk = `ov:ovp:${season - 1}`;
     let prior = LS.get(pk);
-    if (!prior || prior.v !== 1 || !Array.isArray(prior.teams)) {
+    if (!prior || prior.v !== 2 || !Array.isArray(prior.teams)) {
       const rows = (await getJSON(`/api/src/torvik?season=${season - 1}&kind=sked`, { timeout: 30000 })).data;
       const p = efficiencyPrior(torvikGameLogs(rows));
       if (!p || p.size < 100) throw new Error('last season unavailable');
-      prior = { v: 1, at: Date.now(), teams: [...p].map(([n, t]) => [n, r2(t.o), r2(t.d), r2(t.t)]) };
+      prior = { v: 2, at: Date.now(), teams: [...p].map(([n, t]) => [n, r2(t.o), r2(t.d), r2(t.t)]) };
       LS.set(pk, prior);
     }
     const pmap = new Map(prior.teams.map(([n, o, d, t]) => [n, { o, d, t }]));
@@ -444,11 +444,11 @@ async function loadOverlayNcaab(season, fresh) {
       const avg = k => prior.teams.reduce((s, x) => s + x[k], 0) / prior.teams.length;
       R = { teams: new Map([...pmap].map(([n, t]) => [n, { ...t, n: 0 }])), lgE: (avg(1) + avg(2)) / 2, lgT: avg(3), hca: EFF.hca };
     }
-    const out = { v: 1, at: Date.now(), lgE: R.lgE, lgT: R.lgT, hca: R.hca, teams: [...R.teams].map(([n, t]) => [n, r2(t.o), r2(t.d), r2(t.t), t.n]) };
+    const out = { v: 2, at: Date.now(), lgE: R.lgE, lgT: R.lgT, hca: R.hca, teams: [...R.teams].map(([n, t]) => [n, r2(t.o), r2(t.d), r2(t.t), t.n]) };
     LS.set(key, out);
     return out;
   } catch (e) {
-    if (cached && cached.v === 1) return cached;
+    if (cached && cached.v === 2) return cached;
     throw new Error(`Overlay ratings unavailable (${e.message})`);
   }
 }
@@ -1373,7 +1373,7 @@ function whyText(g, b) {
   const w = b.why, out = [];
   if (b.basis === 'number' && w && w.kind === 'spread') {
     out.push(`We had ${A} ${w.our >= 0 ? `winning by ${fmtNum(w.our)}` : `losing by ${fmtNum(-w.our)}`}; DraftKings had ${A} ${fmtLine(w.line)}. That's ${fmtNum(w.gap)} ${unit} apart.`);
-    if (w.rec) out.push(`Picks this far from DraftKings' line won ${w.rec[0]} of ${w.rec[0] + w.rec[1]} (${recP(w.rec)}%) in testing${w.about ? `, ${w.about}` : ''}.`);
+    if (w.rec) out.push(`${w.dog === true ? 'Underdogs' : w.dog === false ? 'Favorites' : 'Picks'} this far from DraftKings' line won ${w.rec[0]} of ${w.rec[0] + w.rec[1]} (${recP(w.rec)}%) in testing${w.about ? `, ${w.about}` : ''}.`);
   } else if (b.basis === 'number' && w && w.kind === 'ml') {
     out.push(`We give ${A} ${w.our}% to win; DraftKings' price says ${w.line}%. A newer kind of pick, so 1 star at most until it has a record.`);
   }
@@ -3023,13 +3023,22 @@ function howPicks() {
   const rows = sms.map(([k, sm]) => {
     const E = sm.edge || {}, r = (E.spread || [])[0], u = LEAGUES[k].kind === 'hockey' ? 'goals' : 'pts';
     if (r && r.about) notes.push(`${nameOf(sm)}’s gaps only count ${esc(r.about)}. After that, only its patterns pick.`);
+    if (r && (r.dog || r.fav)) {
+      const side = (who, R) => (R && R.lean != null ? `<tr><th scope="row">${esc(nameOf(sm))}<small>${who}</small></th>${cell(R.lean, u, R.rec.lean)}${R.solid != null ? cell(R.solid, u, R.rec.solid) : '<td class="muted">–</td>'}</tr>` : '');
+      if (r.fav && r.fav.lean != null && r.fav.solid == null) notes.push(`${nameOf(sm)} favorites stay at ★ for now: in tests they won ${recP(r.fav.rec.lean)}% of the time.`);
+      return side('underdogs', r.dog) + side('favorites', r.fav);
+    }
     let cells = '<td colspan="2" class="muted">Patterns only</td>';
     if (r) cells = cell(r.lean, u, r.rec.lean) + (r.solid != null ? cell(r.solid, u, r.rec.solid) : '<td class="muted">–</td>');
     else if (E.mlFav) cells = `<td colspan="2">The favorite to win, when our win chance is ${Math.round(E.mlFav.lean * 100)}+ points higher than DraftKings’ odds give it (like 64% vs 60%)<small>new, no test record yet</small></td>`;
     return `<tr><th scope="row">${esc(nameOf(sm))}</th>${cells}</tr>`;
   }).join('');
+  const plus = '<span class="how-lv"><span class="tier tier-lean stars" role="img" aria-label="adds a star" title="adds a star">+★</span></span>';
+  const inName = sm => { const n = nameOf(sm); return /^[A-Z]{2,}$/.test(n) ? `the ${n}` : n.toLowerCase(); };
+  const withPats = sms.filter(([, sm]) => (sm.angles || []).length).map(x => x[1]);
+  const boost = withPats.filter(sm => sm.patternsBoostOnly), alone = withPats.filter(sm => !sm.patternsBoostOnly);
   const pats = sms.filter(([, sm]) => (sm.angles || []).length).map(([, sm]) => `<li><b>${esc(nameOf(sm))}</b><ul class="how-sub">${sm.angles.map(a =>
-    `<li>${lv(a.tier)}<span>${esc(PATTERN_BET[a.key] || a.name)} <span class="muted">· won ${a.w} of ${a.w + a.l} (${recPct(a)}%)${a.roi ? `, about ${fmtUsd(Math.round(a.roi * 100))} profit per $100` : ''}${a.late ? ` · checked in the last ${a.late} hours before the game` : ''}</span></span></li>`).join('')}</ul></li>`).join('');
+    `<li>${sm.patternsBoostOnly ? plus : lv(a.tier)}<span>${esc(PATTERN_BET[a.key] || a.name)} <span class="muted">· won ${a.w} of ${a.w + a.l} (${recPct(a)}%)${a.roi ? `, about ${fmtUsd(Math.round(a.roi * 100))} profit per $100` : ''}${a.late ? ` · checked in the last ${a.late} hours before the game` : ''}</span></span></li>`).join('')}</ul></li>`).join('');
   const bar = k => { const r = ((sportModel(k) || {}).edge || {}).spread; return r && r[0] ? fmtNum(r[0].lean) : '–'; };
   return `<p>Our number is how much we think a team wins by, from several rating sites mixed together. When it’s far enough from DraftKings’ spread, that’s a pick. The further off, the more stars.</p>
     <p class="how-ex"><b>Example</b> DraftKings has the Bills −3. Our number has the Bills winning by 7. That’s 4 points off, so in the NFL it’s a ★★ pick ($5) on the Bills −3.</p>
@@ -3037,7 +3046,7 @@ function howPicks() {
     <p class="menu-note">Bet sizes follow Your unit above.</p>
     <h4 class="how-h">How far off we need to be</h4>
     <div class="how-tbl-wrap"><table class="how-tbl"><thead><tr><th scope="col"><span class="vh">Sport</span></th><th scope="col">${lv('lean')}</th><th scope="col">${lv('solid')}</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="menu-note how-tbl-note">“Won 55% of 138” means picks like it won 55% of 138 past games we tested. ${notes.join(' ')} ★★★ only comes from a pattern (below).</p>
+    <p class="menu-note how-tbl-note">“Won 55% of 138” means picks like it won 55% of 138 past games we tested. ${notes.join(' ')} ★★★ only happens when a pattern adds a star to a ★★ pick.</p>
     <h4 class="how-h">Why the sports are different</h4>
     <p>For each sport we used the smallest gap that made money in tests. At normal −110 odds that means winning at least 53 of every 100 bets.</p>
     <ul class="how-why">
@@ -3047,7 +3056,7 @@ function howPicks() {
       <li><b>Hockey is its own thing.</b> Nothing beat the hockey spread in two seasons of tests, so hockey only bets favorites to win outright.</li>
     </ul>
     <h4 class="how-h">Patterns</h4>
-    <p>Betting spots with a long winning record at DraftKings. If one agrees with a pick, the pick gets an extra star. A pattern can also pick by itself when our number agrees or is close (one star less if it’s only close).</p>
+    <p>Betting spots with a long winning record at DraftKings. If one agrees with a pick, the pick gets an extra star.${boost.length ? ` In ${esc(andList(boost.map(inName)))}, that’s all a pattern does.` : ''}${alone.length ? ` In ${esc(andList(alone.map(inName)))}, a pattern can also pick by itself when our number agrees or is close (one star less if it’s only close).` : ''}</p>
     <ul class="how-list">${pats}</ul>
     <h4 class="how-h">Locked picks</h4>
     <p>A pick is saved at the first line and price we see. It wins or loses at that line, even if the line moves later. The Tracker’s “Line moved our way” shows how often DraftKings moved toward our pick afterward, which is a good sign.</p>`;
