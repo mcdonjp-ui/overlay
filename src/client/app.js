@@ -3018,7 +3018,8 @@ function howPicks() {
   const lv = k => `<span class="how-lv">${tierBadge(k)}<b>${fmtUsd(stakeUsd(k))}</b></span>`;
   const sms = LEAGUE_ORDER.map(k => [k, sportModel(k)]).filter(x => x[1]);
   const nameOf = sm => sm.label.replace(/ model$/, '');
-  const cell = (gap, u, rec) => `<td><b>${fmtNum(gap)}+ ${u}</b><small>won ${recP(rec)}% of ${rec[0] + rec[1]}</small></td>`;
+  let ex = null; // the table's first record, for the line that explains it
+  const cell = (gap, u, rec) => { ex = ex || rec; return `<td><b>${fmtNum(gap)}+ ${u}</b><small>won ${recP(rec)}% of ${rec[0] + rec[1]}</small></td>`; };
   const notes = [];
   const rows = sms.map(([k, sm]) => {
     const E = sm.edge || {}, r = (E.spread || [])[0], u = LEAGUES[k].kind === 'hockey' ? 'goals' : 'pts';
@@ -3046,7 +3047,7 @@ function howPicks() {
     <p class="menu-note">Bet sizes follow Your unit above.</p>
     <h4 class="how-h">How far off we need to be</h4>
     <div class="how-tbl-wrap"><table class="how-tbl"><thead><tr><th scope="col"><span class="vh">Sport</span></th><th scope="col">${lv('lean')}</th><th scope="col">${lv('solid')}</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="menu-note how-tbl-note">“Won 55% of 138” means picks like it won 55% of 138 past games we tested. ${notes.join(' ')} ★★★ only happens when a pattern adds a star to a ★★ pick.</p>
+    <p class="menu-note how-tbl-note">${ex ? `“Won ${recP(ex)}% of ${ex[0] + ex[1]}” means picks like it won ${recP(ex)}% of ${ex[0] + ex[1]} past games we tested. ` : ''}${notes.join(' ')} ★★★ only happens when a pattern adds a star to a ★★ pick.</p>
     <h4 class="how-h">Why the sports are different</h4>
     <p>For each sport we used the smallest gap that made money in tests. At normal −110 odds that means winning at least 53 of every 100 bets.</p>
     <ul class="how-why">
