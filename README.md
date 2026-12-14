@@ -1,4 +1,4 @@
-# Overlay — source (v4.2.2)
+# Overlay — source (v4.3.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -65,11 +65,12 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
 
 ## How picks work (4.0.0)
 
-- Each sport blends its sources, weighted by how well they predicted past games (TeamRankings leads;
-  Overlay's own ratings carry 20% in college basketball and 35% in the NFL).
-- A pick needs our number to sit far enough from DraftKings' spread (NCAAB 3+ points from November
-  to mid-December; NFL 2.5+; NCAAF 5+; NBA 5+), or a market pattern with a long record. A pattern
-  that backs a number pick adds a star. NHL picks a moneyline favorite only when our win chance
+- Each sport blends its sources, weighted by how well they predicted past games. College basketball
+  (7.0) is 80% Overlay's own ratings, 10% TeamRankings and 10% Torvik; the NFL's Overlay ratings carry 35%.
+- A pick needs our number to sit far enough from DraftKings' spread (college basketball: an underdog
+  3+ points is ★ and 6+ ★★, a favorite 3+ is ★, all season; NFL 2.5+; NCAAF 5+; NBA 5+), or, outside
+  college basketball, a market pattern with a long record. A pattern that backs a number pick adds a
+  star. NHL picks a moneyline favorite only when our win chance
   beats DraftKings' by 4+ points. A moneyline is never ★★★.
 - Injuries (4.1.0), every sport: ESPN's reports for the NFL, NBA and NHL, Covers' for college. Each
   injured player costs his team what he adds over a replacement player, scaled by the share of the
@@ -100,5 +101,14 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   are shown in stars too). Settings → How picks work is one table: what each sport needs for ★ and ★★
   with its test record, why the sports differ (the NBA's test is small and hockey's rule is new, so
   both stay at ★), then the patterns.
+- College basketball 7.0 (4.3.0): Overlay's ratings now read the box score in Torvik's game file and
+  take shooting luck out (half of a team's hot or cold night from three and the free-throw line,
+  against its own season rate shrunk toward the league's, comes off its points). The number is 80%
+  those ratings, 10% TeamRankings, 10% Torvik; BPI and DRatings only stand in (with no picks) if
+  Overlay's ratings fail to load. Tested on 2025-26 and 2026-27 through Dec 13 against DraftKings'
+  opening lines (research/bt_box.js; TeamRankings stood in for Torvik, whose past ratings aren't
+  kept): underdogs 3-6 points off 380-304, 6+ 219-139, favorites 3+ 52-51. The old mid-December
+  cutoff is gone, and patterns only add a star. Bet early: this season the edge held against the
+  opening line, not the closing one.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
