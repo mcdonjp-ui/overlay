@@ -301,11 +301,26 @@ async function passthrough(u, maxAge, type = 'application/json; charset=utf-8', 
 // change about once a day.
 const BROWSER_INIT = { headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', accept: '*/*' } };
 function torvikRatings(url, env) {
+  if (url.searchParams.get('kind') === 'archive') return torvikArchive(url, env);
   const season = url.searchParams.get('season') || '';
   if (!/^20\d\d$/.test(season)) return json({ error: 'bad_request' }, 400);
   // kind=sked: every game of the season with T-Rank's pregame line and the final, for backtests.
   const file = url.searchParams.get('kind') === 'sked' ? 'super_sked' : 'team_results';
   return passthrough(`${torvikBase(env)}/${season}_${file}.json`, 21600, 'application/json; charset=utf-8', BROWSER_INIT);
+}
+// 4.3: T-Rank as it stood on a past date (Torvik's "time machine", one gzipped team_results file a
+// day), so backtests can use Torvik's ratings without hindsight. Past files never change.
+async function torvikArchive(url, env) {
+  const date = url.searchParams.get('date') || '';
+  if (!/^20\d\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(date)) return json({ error: 'bad_request' }, 400);
+  let r;
+  try { r = await upstream(`${torvikBase(env)}/timemachine/team_results/${date}_team_results.json.gz`, BROWSER_INIT, 20000); }
+  catch { return json({ error: 'upstream_timeout' }, 504); }
+  if (!r.ok) return json({ error: 'upstream', status: r.status }, 502);
+  const buf = new Uint8Array(await r.arrayBuffer());
+  // Gzipped unless the server already decoded it (Content-Encoding: gzip).
+  const body = buf[0] === 0x1f && buf[1] === 0x8b ? new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip')) : buf;
+  return new Response(body, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, max-age=2592000', ...SEC_HEADERS } });
 }
 // DRatings' game predictions (win chances and projected scores), TeamRankings' predictive
 // ratings and nflverse's play-by-play team stats. The pages are sent as plain text so a browser
