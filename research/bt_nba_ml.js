@@ -13,7 +13,15 @@
 //       166-169 at 1+, 101-115 at 2+. So: not reliable yet.
 //   - What the fits lean on: our rating's disagreement with the line (+0.6 a point), offensive
 //     rebounding, rest; TeamRankings' disagreement gets a negative weight (the line is usually right).
-//   - Not tried yet: who's playing (player minutes in the box scores), a third season.
+//   - Who's playing (NB.players, NB.lineup: each player's season value from his box scores, today's
+//     lineup against the team's last 10): beats the opening line late in the season (96-69 at 2+
+//     points of disagreement, Feb-Apr 2025-26) but adds nothing against the closing line, which
+//     already has the news.
+//   - The finding (NB.luckFade): bet the side our shooting-luck adjustment favors (luck-adjusted
+//     margin minus plain margin, 1.5+ points), with nothing fitted. 2025-26 Nov 15 - Apr 12 and
+//     2026-27 to Dec 13: 268-212 (55.8%) against the opening line, 270-210 (56.3%) against the
+//     closing line; Nov-Jan 117-81 / 119-79, Feb-Apr 86-80 / 87-79, 2026-27 65-51 / 64-52. Every luck
+//     setting tried (half or all of it, k3 250-1000, threes only) gave 55-57% on 450-500 bets.
 (function (NB) {
   const KEYS = ['fga', 'fgm', 'tpm', 'tpa', 'fta', 'ftm', 'orb', 'drb', 'tov'];
   const possOf = b => b.fga - b.orb + b.tov + 0.44 * b.fta;
@@ -114,5 +122,61 @@
     return out.join(' | ');
   };
   // e.g. NB.testResidual(NB.fitResidual(NB.rows(2026, '2025-11-15', '2026-04-12'), [0, 1, 2]), NB.rows(2027, '2026-11-10', '2026-12-13'))
+})(window.NB);
+// ---- who's playing: each player's box line from ESPN's summary (g.ph, g.pa), then each game's
+// lineup value against the team's last 10 games (g.luh, g.lua; Game Score per minute above 0.2,
+// times minutes a game, season to date, 3+ games).
+(function (NB) {
+  NB.players = async games => {
+    let i = 0, ok = 0;
+    const worker = async () => { while (i < games.length) { const g = games[i++]; try {
+      const j = await (await fetch(`https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${g.id}`, { credentials: 'omit' })).json();
+      const P = {};
+      for (const tp of (j.boxscore || {}).players || []) {
+        const st = (tp.statistics || [])[0]; if (!st) continue;
+        const K = st.keys || [], at = k => K.indexOf(k);
+        P[String(tp.team.id)] = (st.athletes || []).map(a => { const s = a.stats || [], v = k => s[at(k)], pr = k => String(v(k) || '').split('-').map(Number), n = k => Number(v(k)) || 0;
+          const [fgm, fga] = pr('fieldGoalsMade-fieldGoalsAttempted'), [ftm, fta] = pr('freeThrowsMade-freeThrowsAttempted'), min = n('minutes');
+          return { id: String(a.athlete.id), min, play: !a.didNotPlay && min > 0, pts: n('points'), fgm: fgm || 0, fga: fga || 0, ftm: ftm || 0, fta: fta || 0, orb: n('offensiveRebounds'), drb: n('defensiveRebounds'), ast: n('assists'), stl: n('steals'), blk: n('blocks'), tov: n('turnovers'), pf: n('fouls') }; });
+      }
+      if (P[g.h] && P[g.a]) { g.ph = P[g.h]; g.pa = P[g.a]; ok++; }
+    } catch (e) {} } };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    return ok;
+  };
+  NB.lineup = (s, repl = 0.2, win = 10) => {
+    const G = NB.G[s], pv = new Map(), hist = new Map();
+    const gmsc = p => p.pts + 0.4 * p.fgm - 0.7 * p.fga - 0.4 * (p.fta - p.ftm) + 0.7 * p.orb + 0.3 * p.drb + p.stl + 0.7 * p.ast + 0.7 * p.blk - 0.4 * p.pf - p.tov;
+    const val = id => { const v = pv.get(id); if (!v || v.g < 3) return 0; return (v.min / v.g) * (v.gs / Math.max(1, v.min) - repl); };
+    for (const d of [...new Set(G.map(g => g.et))].sort()) {
+      const today = G.filter(g => g.et === d);
+      for (const g of today) for (const [k, team, pl] of [['h', g.h, g.ph], ['a', g.a, g.pa]]) {
+        g['L' + k] = null; g['lu' + k] = null; if (!pl) continue;
+        const L = pl.filter(p => p.play).reduce((t, p) => t + val(p.id), 0), H = hist.get(team) || [];
+        g['L' + k] = L;
+        if (H.length >= 3) { const last = H.slice(-win); g['lu' + k] = L - last.reduce((t, x) => t + x, 0) / last.length; }
+      }
+      for (const g of today) for (const [k, team, pl] of [['h', g.h, g.ph], ['a', g.a, g.pa]]) {
+        if (!pl) continue;
+        if (g['L' + k] != null) { const H = hist.get(team) || []; H.push(g['L' + k]); hist.set(team, H); }
+        for (const p of pl) if (p.play) { const v = pv.get(p.id) || { g: 0, min: 0, gs: 0 }; v.g++; v.min += p.min; v.gs += gmsc(p); pv.set(p.id, v); }
+      }
+    }
+  };
+  // The shooting-luck fade: g.ov (luck-adjusted, from NB.attach with a3/aft) minus g.pm (the plain
+  // rating, NB.attach with {}); bet the side it favors at 1.5+ points. Records against the opening
+  // and closing lines between two dates.
+  NB.luckFade = (s, from, to, t = 1.5) => {
+    let wo = 0, lo = 0, wc = 0, lc = 0;
+    for (const g of NB.G[s]) {
+      if (g.ov == null || g.pm == null || g.spO == null || g.spC == null || g.et < from || g.et > to) continue;
+      const D = g.ov - g.pm; if (Math.abs(D) < t) continue;
+      const k = Math.sign(D), ro = k * (g.hs - g.as + g.spO), rc = k * (g.hs - g.as + g.spC);
+      if (ro > 0) wo++; else if (ro < 0) lo++; if (rc > 0) wc++; else if (rc < 0) lc++;
+    }
+    return `open ${wo}-${lo}, close ${wc}-${lc}`;
+  };
+  // e.g. for (const s of [2026, 2027]) { NB.attach(s, {}); for (const g of NB.G[s]) g.pm = g.ov; NB.attach(s, { a3: 1, aft: 1, k3: 500, kft: 200 }); }
+  //      NB.luckFade(2026, '2025-11-15', '2026-04-12'), NB.luckFade(2027, '2026-11-10', '2026-12-13')
 })(window.NB);
 'NB ML ready';
