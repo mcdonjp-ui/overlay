@@ -562,7 +562,7 @@ export function projectGame(input) {
   }
 
   // ---- the pick (see pickFor)
-  const best = pickFor(S, input, { margin, total: proj.total, pHome, trust, pickable: out.pickable !== false });
+  const best = pickFor(S, input, { margin, total: proj.total, pHome, trust, pickable: out.pickable !== false, luckGap: out.luckGap });
   return { ok: true, proj, bets, best, model, quality: { side: qSide, total: qTotal },
     winner: { side: pHome >= 0.5 ? 'home' : 'away', p: Math.max(pHome, 1 - pHome) } };
 }
@@ -671,6 +671,9 @@ function makePick(S, labels, b) {
 //     `patternsBoostOnly` (college basketball 7.0) it never picks on its own.
 // A sport's projection can say it isn't the tested model (pickable: false, e.g. its own ratings
 // failed to load); then nothing is picked from the number.
+//  1c. 4.4 (NBA): the shooting-luck fade. The projection's luckGap is how far taking shooting luck
+//     out of Overlay's rating moves the game toward the home side; at the sport's edge.luckFade.min
+//     or more, bet the side it moves toward at DraftKings' spread, at the smallest stake.
 // Favorites stay possible picks: a spread on a favorite like any other, and in hockey a moneyline
 // favorite when our win chance beats DraftKings' by the sport's margin. A moneyline is never Strong.
 const UP = { lean: 'solid', solid: 'strong', strong: 'strong' };
@@ -727,6 +730,14 @@ export function pickFor(S, input, P) {
       if (key) best = makePick(S, labels, { market: 'ml', side, line: null, price, p: tr * pm + (1 - tr) * fair, pModel: pm, pFair: fair, tier: key, basis: 'number',
         why: { kind: 'ml', our: Math.round(pm * 100), line: Math.round(fair * 100), gap: Math.round(gap * 100), cut: Math.round(100 * (key === 'solid' ? E.mlFav.solid : E.mlFav.lean)), rec: null, about: E.mlFav.about || '' } });
     }
+  }
+  // 1c. the shooting-luck fade (sports with edge.luckFade)
+  if (!best && P.pickable !== false && E.luckFade && X.spread && Number.isFinite(P.luckGap) && Math.abs(P.luckGap) >= E.luckFade.min) {
+    const side = P.luckGap > 0 ? 'home' : 'away', line = side === 'home' ? X.spread.home : -X.spread.home;
+    const price = side === 'home' ? X.spread.homePrice : X.spread.awayPrice, other = side === 'home' ? X.spread.awayPrice : X.spread.homePrice;
+    const rec = E.luckFade.rec, p = shrunk(rec);
+    best = makePick(S, labels, { market: 'spread', side, line, price, p, pModel: p, pFair: noVig(price, other), tier: 'lean', basis: 'number',
+      why: { kind: 'luck', gap: r1(Math.abs(P.luckGap)), line, cut: E.luckFade.min, rec, about: E.luckFade.about || '' } });
   }
   // 2. patterns
   const f = patternFor(S, input.dk, input.hoursToStart);

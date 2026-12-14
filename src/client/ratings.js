@@ -179,3 +179,51 @@ export function solveMargins(games, opt = {}) {
   }
   return r;
 }
+
+// ---------------------------------------------------------------- NBA (4.4)
+// Each team's margins this season, adjusted for the opponent and home court, recent games counting
+// more (a 40-day scale; the oldest keep 30%), starting from half of last season's rating worth six
+// games. Two versions: plain, and with shooting luck taken out of each game's points (threes and
+// free throws against the team's own rate, shrunk to the league's over 500 and 200 attempts). The
+// gap between the two is the NBA's shooting-luck fade (models/nba.js; research/bt_nba_ml.js).
+export const NBA_RATE = { hca: 2.2, k: 6, tau: 40, floor: 0.3, luck: { a3: 1, aft: 1, k3: 500, kft: 200 } };
+// games: [{date 'YYYY-MM-DD', h, a, hs, as, neutral, bh: {tpm, tpa, ftm, fta}, ba}] (team ids).
+export function nbaLuckPoints(games, v = NBA_RATE.luck) {
+  const T = new Map();
+  let l3m = 0, l3a = 0, lfm = 0, lfa = 0;
+  const add = (t, b) => {
+    let s = T.get(t); if (!s) T.set(t, s = { tpm: 0, tpa: 0, ftm: 0, fta: 0 });
+    s.tpm += b.tpm; s.tpa += b.tpa; s.ftm += b.ftm; s.fta += b.fta; l3m += b.tpm; l3a += b.tpa; lfm += b.ftm; lfa += b.fta;
+  };
+  for (const g of games) if (g.bh && g.ba) { add(g.h, g.bh); add(g.a, g.ba); }
+  if (!(l3a > 0 && lfa > 0)) return g => [g.hs, g.as];
+  const L3 = l3m / l3a, LF = lfm / lfa, none = { tpm: 0, tpa: 0, ftm: 0, fta: 0 };
+  const adj = (p, b, t) => {
+    const s = T.get(t) || none;
+    const x3 = (s.tpm + v.k3 * L3) / (s.tpa + v.k3), xf = (s.ftm + v.kft * LF) / (s.fta + v.kft);
+    return p - v.a3 * 3 * (b.tpm - b.tpa * x3) - v.aft * (b.ftm - b.fta * xf);
+  };
+  return g => (g.bh && g.ba ? [adj(g.hs, g.bh, g.h), adj(g.as, g.ba, g.a)] : [g.hs, g.as]);
+}
+// Returns Map team id -> points better than an average team on a neutral floor. opt: {prior (Map id ->
+// last season's rating, already halved), now (ms; recency is measured from it), and NBA_RATE settings}.
+export function solveNba(games, opt = {}, pts = g => [g.hs, g.as]) {
+  const o = { ...NBA_RATE, ...opt };
+  const now = Number.isFinite(o.now) ? o.now : Date.now();
+  const L = new Map(), add = (t, x) => { if (!L.has(t)) L.set(t, []); L.get(t).push(x); };
+  for (const g of games) {
+    const age = Math.max(0, (now - Date.parse(g.date)) / 864e5), w = o.floor + (1 - o.floor) * Math.exp(-age / o.tau);
+    const [ph, pa] = pts(g), m = ph - pa - (g.neutral ? 0 : o.hca);
+    add(String(g.h), { opp: String(g.a), m, w }); add(String(g.a), { opp: String(g.h), m: -m, w });
+  }
+  const prior = o.prior || new Map();
+  for (const t of prior.keys()) if (!L.has(String(t))) L.set(String(t), []);
+  const pr = t => Number(prior.get(t)) || 0;
+  const r = new Map([...L.keys()].map(t => [t, pr(t)]));
+  for (let it = 0; it < 60; it++) for (const [t, xs] of L) {
+    let s = o.k * pr(t), n = o.k;
+    for (const x of xs) { s += x.w * (x.m + r.get(x.opp)); n += x.w; }
+    r.set(t, s / n);
+  }
+  return r;
+}
