@@ -1,4 +1,4 @@
-# Overlay — source (v4.3.0)
+# Overlay — source (v4.4.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -68,7 +68,8 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
 - Each sport blends its sources, weighted by how well they predicted past games. College basketball
   (7.0) is 80% Overlay's own ratings, 10% TeamRankings and 10% Torvik; the NFL's Overlay ratings carry 35%.
 - A pick needs our number to sit far enough from DraftKings' spread (college basketball: an underdog
-  3+ points is ★ and 6+ ★★, a favorite 3+ is ★, all season; NFL 2.5+; NCAAF 5+; NBA 5+), or, outside
+  3+ points is ★ and 6+ ★★, a favorite 3+ is ★, all season; NFL 2.5+; NCAAF 5+; the NBA only bets
+  shooting luck, below), or, outside
   college basketball, a market pattern with a long record. A pattern that backs a number pick adds a
   star. NHL picks a moneyline favorite only when our win chance
   beats DraftKings' by 4+ points. A moneyline is never ★★★.
@@ -110,5 +111,17 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   kept): underdogs 3-6 points off 380-304, 6+ 219-139, favorites 3+ 52-51. The old mid-December
   cutoff is gone, and patterns only add a star. Bet early: this season the edge held against the
   opening line, not the closing one.
+- NBA 4.0 (4.4.0): Overlay's own NBA rating (ratings.js, solveNba: every team's margins this season,
+  opponent- and home-adjusted, recent games counting more, from half of last season's rating) carries
+  80% of the number, the five outside sources 4% each. It's built twice, plain and with shooting luck
+  out (threes and free throws against each team's own rate); when the luck-free version moves a game
+  1.5+ points toward one side (both teams 10+ games in), that side is a ★ pick at DraftKings' spread.
+  Nothing fitted: 268-212 against DraftKings' opening lines, 270-210 against the closing ones
+  (2025-26 from mid-November and 2026-27 to Dec 13; research/bt_nba_ml.js), strongest November to
+  January. 3.1's 5+ point gap rule is gone (about even in the bigger test); the under after a total
+  drop still picks on its own. Daily ESPN scoreboards are kept per day in the browser (ov:ovnba).
+- NFL research (research/bt_nfl.js): points, EPA per play and turnover-luck ratings are all about even
+  against DraftKings' closing line; their big wins against ESPN's "opening" line come from openers
+  posted a week early (lines moved 3.3 points on average in 2026). No change to the NFL model.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
