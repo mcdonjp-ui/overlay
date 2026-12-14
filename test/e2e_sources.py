@@ -15,7 +15,7 @@ def open_fold(pg, key):
 BASE = 'http://127.0.0.1:8787'
 notes, problems = [], []
 EXPECT = {
-    'NCAAB': ['TeamRankings', 'Overlay ratings', 'ESPN BPI', 'Bart Torvik', 'DRatings'],
+    'NCAAB': ['TeamRankings', 'Overlay ratings', 'Bart Torvik'],  # 4.3: college basketball 7.0 is Overlay 80%, TeamRankings 10%, Torvik 10%
     'NFL': ['TeamRankings', 'Overlay ratings', 'ESPN FPI', 'nflverse EPA', 'DRatings', 'Season scoring'],
     'NBA': ['ESPN BPI', 'Team efficiency', 'TeamRankings', 'DRatings', 'Season scoring'],
     'NHL': ['MoneyPuck xG', 'Goals for and against', 'DRatings'],
@@ -69,6 +69,7 @@ with sync_playwright() as p:
             note = pg.locator('.sheet .src-note').inner_text() if pg.locator('.sheet .src-note').count() else ''
             notes.append(f'{tab}: {got} | {[h for h in head if "model" in h]} | agree {agree[:1]} | {note}')
             missing = [s for s in want if s not in got]
+            if tab == 'NCAAB' and any(x in got for x in ('ESPN BPI', 'DRatings')): problems.append(f'NCAAB 7.0 sheet still lists BPI or DRatings: {got}')
             if missing:
                 if tab == 'NCAAF' and missing == ['Last five games']:
                     notes.append('NCAAF: last five games not in yet (summary still loading)')

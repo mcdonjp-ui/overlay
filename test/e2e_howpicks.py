@@ -9,11 +9,12 @@ BASE = 'http://127.0.0.1:8787'
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'test/out'
 notes, problems = [], []
 JARGON = ['grade', 'graded', 'Beat the close', '0.5u', '1u', '2u', 'in testing', 'pts from', 'Lean', 'Solid', 'Strong', 'LEAN', 'SOLID', 'STRONG']
-NEED = ['Example', 'Bills −3', '★★ pick ($5)', 'How far off we need to be', 'won 55% of 138', 'won 61% of 126', 'won 55% of 40',
-        'won 62% of 29', 'won 56% of 81', 'new, no test record yet', 'College basketball’s gaps only count from November to mid-December',
-        '★★★ only comes from a pattern', 'Why the sports are different', 'at least 53 of every 100', '2.5 points is a big gap',
-        'it takes 5.', 'it needs 5.', 'More stars need proof', 'hockey’s rule is new', 'Patterns', 'about $11 profit per $100',
-        'checked in the last 3 hours before the game', 'Locked picks', 'Line moved our way']
+NEED = ['Example', 'Bills −3', '★★ pick ($5)', 'How far off we need to be', 'won 55% of 40', 'won 62% of 29', 'won 56% of 81',
+        'underdogs', 'favorites', 'won 56% of 684', 'won 61% of 358', 'won 50% of 103', 'College basketball favorites stay at ★ for now',
+        'new, no test record yet', '★★★ only happens when a pattern adds a star to a ★★ pick', 'Why the sports are different',
+        'at least 53 of every 100', '2.5 points is a big gap', 'it takes 5.', 'it needs 5.', 'More stars need proof', 'hockey’s rule is new',
+        'Patterns', 'In college basketball, that’s all a pattern does', 'In the NBA, a pattern can also pick by itself',
+        'about $11 profit per $100', 'checked in the last 3 hours before the game', 'Locked picks', 'Line moved our way']
 
 
 def menu_block(pg):
@@ -44,9 +45,9 @@ with sync_playwright() as p:
         sizes = pg.locator('.menu .how-sizes').inner_text().replace('\n', ' ')
         if not re.search(r'★\s*\$2\.50.*★★\s*\$5.*★★★\s*\$10', sizes): problems.append(f'{label}: sizes {sizes!r}')
         trs = pg.locator('.menu .how-tbl tbody tr').count()
-        if trs != 5: problems.append(f'{label}: table has {trs} sports')
+        if trs != 6: problems.append(f'{label}: table has {trs} rows (5 sports, college basketball split into underdogs and favorites)')
         pats = pg.locator('.menu .how-sub li').count()
-        if pats != 4: problems.append(f'{label}: {pats} pattern rows')
+        if pats != 3: problems.append(f'{label}: {pats} pattern rows')
         xs = pg.locator('.menu .how-sub li > span:not(.how-lv)').evaluate_all('els => [...new Set(els.map(e => Math.round(e.getBoundingClientRect().left)))]')
         if len(xs) != 1: problems.append(f'{label}: pattern text starts at {xs}')
         if pg.evaluate('document.documentElement.scrollWidth > window.innerWidth + 1'): problems.append(f'{label}: page scrolls sideways')
