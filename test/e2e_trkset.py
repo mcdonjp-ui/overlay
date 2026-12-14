@@ -1,7 +1,7 @@
 # 4.1.2: the Tracker's Overlay picks split into Current models (the default) and Earlier models.
 # Seeds a pick from an old NBA model on the finished game, lets the page grade it, then checks it
 # counts only under Earlier models, while the picks the page logs now count only under Current.
-import json, os, sys, time
+import json, os, re, sys, time
 from playwright.sync_api import sync_playwright
 BASE = 'http://127.0.0.1:8787'
 OUT = sys.argv[1] if len(sys.argv) > 1 else None
@@ -45,7 +45,7 @@ with sync_playwright() as p:
     if not rows: problems.append('no current-model picks listed')
     if pg.locator('.trk-brk h3:text-is("By model")').count(): problems.append('By model shows in the current view')
     sub = pg.locator('.sec-sub').first.inner_text()
-    if 'NBA 3.1' not in sub: problems.append(f'current view does not name the models: {sub!r}')
+    if not re.search(r'NBA \d+\.\d+', sub): problems.append(f'current view does not name the models: {sub!r}')
     if OUT: pg.screenshot(path=os.path.join(OUT, 'trk_current.png'))
 
     # Earlier models
