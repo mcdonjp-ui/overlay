@@ -3137,6 +3137,48 @@ function pastPanel(g) {
 
 // =================================================================== menu (settings)
 const ACCENTS = [['volt', 'Volt', '#c6f135'], ['sky', 'Sky', '#7ccfff'], ['pink', 'Pink', '#ff94c8'], ['tangerine', 'Tangerine', '#ffb25a']];
+// 4.7: cbbdata (free): college basketball data for testing, connected once from Settings. The
+// password goes to cbbdata through the worker; only the worker keeps the key cbbdata sends back.
+const CBB = { status: null, loading: false, busy: false, msg: '', err: false, u: '', e: '' };
+function cbbBox() {
+  if (!CBB.status) return '<p class="menu-note">Checking…</p>';
+  if (CBB.status.connected) return '<p class="menu-note"><span class="on">Connected.</span> Overlay can read Bart Torvik’s past ratings to test them.</p>';
+  if (!CBB.status.kv) return '<p class="menu-note">Needs KV bound as CACHE first.</p>';
+  return `<form class="cbb-form" autocomplete="on">
+    <p class="menu-note">A free cbbdata account lets Overlay test Bart Torvik’s ratings on past games. Your password goes straight to cbbdata. Overlay only keeps the key cbbdata sends back.</p>
+    <label class="tf"><span>Username</span><input name="username" autocomplete="username" required minlength="3" maxlength="40" value="${esc(CBB.u)}"></label>
+    <label class="tf"><span>Email <small>leave blank if you already have an account</small></span><input name="email" type="email" autocomplete="email" value="${esc(CBB.e)}"></label>
+    <label class="tf"><span>Password</span><input name="password" type="password" autocomplete="new-password" required minlength="6"></label>
+    <div class="tf-acts"><button class="btn" type="submit"${CBB.busy ? ' disabled' : ''}>${CBB.busy ? 'Connecting…' : 'Connect cbbdata'}</button></div>
+    ${CBB.msg ? `<p class="${CBB.err ? 'tf-err' : 'tf-hint'}" role="status">${esc(CBB.msg)}</p>` : ''}
+  </form>`;
+}
+function paintCbb() { const box = document.querySelector('#cbb-box'); if (box) box.innerHTML = cbbBox(); }
+function loadCbbStatus() {
+  if (CBB.status || CBB.loading) return;
+  CBB.loading = true;
+  getJSON('/api/cbbdata/status', { fresh: true }).then(r => { CBB.status = r.data || { connected: false, kv: true }; })
+    .catch(() => { CBB.status = { connected: false, kv: true }; })
+    .finally(() => { CBB.loading = false; paintCbb(); });
+}
+async function submitCbb(form) {
+  const f = new FormData(form);
+  const body = { username: String(f.get('username') || '').trim(), email: String(f.get('email') || '').trim(), password: String(f.get('password') || '') };
+  Object.assign(CBB, { busy: true, msg: '', err: false, u: body.username, e: body.email });
+  paintCbb();
+  let msg = '', err = true;
+  try {
+    const r = await fetch('/api/cbbdata/connect', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (j.ok) { CBB.status = { connected: true, kv: true }; err = false; }
+    else if (j.error === 'created_no_key') { msg = 'Account made. cbbdata emails your key (check spam). Add it in Cloudflare as a secret named CBBDATA_KEY.'; err = false; }
+    else if (j.error === 'login_failed') msg = 'cbbdata didn’t accept that. If the username is taken, try another; if it’s yours, check the password.';
+    else if (j.error === 'bad_request') msg = 'Username: 3 to 40 letters or numbers. Password: 6 or more characters.';
+    else msg = 'cbbdata isn’t answering right now. Try again later.';
+  } catch { msg = 'Couldn’t reach Overlay. Try again.'; }
+  Object.assign(CBB, { busy: false, msg, err });
+  paintCbb();
+}
 function renderMenu() {
   const root = $('#menu-root');
   if (!S.menu) { root.hidden = true; root.innerHTML = ''; return; }
@@ -3147,6 +3189,7 @@ function renderMenu() {
   const focused = root.contains(document.activeElement) ? document.activeElement : null;
   const refocus = focused ? [focused.dataset.act, focused.dataset.theme || focused.dataset.accent || focused.dataset.v || ''] : null;
   root.hidden = false;
+  const keepCbb = root.querySelector('#cbb-box form.cbb-form'); // typed values survive a re-render
   root.innerHTML = `<div class="menu-backdrop" data-act="menu"></div><div class="menu" role="dialog" aria-label="Settings">
     <div class="blk"><h3>Appearance</h3><div class="seg" role="group" aria-label="Theme">${t('system')}${t('light')}${t('dark')}</div>
       <div class="swatches" role="group" aria-label="Highlighter colour">${ACCENTS.map(([k, n, c]) => `<button class="sw" data-act="accent" data-accent="${k}" aria-pressed="${accent === k}" aria-label="${n} highlighter" title="${n}" style="--sw:${c}"></button>`).join('')}</div></div>
@@ -3158,9 +3201,12 @@ function renderMenu() {
       <div class="row2"><span>Odds API credits left</span><span class="num">${S.odds.remaining != null ? S.odds.remaining.toLocaleString() : '–'}</span></div>
       <div class="row2"><span>Claude model</span><span>${esc(cfg.model || '–')}</span></div>
     </div>
+    <div class="blk"><h3>College basketball data</h3><div id="cbb-box">${cbbBox()}</div></div>
     <div class="blk"><h3>How picks work</h3>${howPicks()}</div>
     <div class="blk"><form method="post" action="/api/logout"><button class="btn btn-block" type="submit">Sign out</button></form></div>
   </div>`;
+  if (keepCbb && !CBB.busy && CBB.status && !CBB.status.connected) { const box = root.querySelector('#cbb-box'); if (box) box.replaceChildren(keepCbb); }
+  loadCbbStatus();
   if (refocus) { const el = root.querySelector(`[data-act="${refocus[0]}"][data-theme="${refocus[1]}"], [data-act="${refocus[0]}"][data-accent="${refocus[1]}"], [data-act="${refocus[0]}"][data-v="${refocus[1]}"]`); if (el) el.focus({ preventScroll: true }); }
 }
 // "How picks work" (Settings), in plain words: what a pick is, what the stars bet, one table of
@@ -3206,11 +3252,8 @@ function howPicks() {
     return `<tr><th scope="row">${esc(nameOf(sm))}</th>${cells}</tr>${wind}`;
   }).join('');
   const plus = '<span class="how-lv"><span class="tier tier-lean stars" role="img" aria-label="adds a star" title="adds a star">+★</span></span>';
-  const inName = sm => { const n = nameOf(sm); return /^[A-Z]{2,}$/.test(n) ? `the ${n}` : n.toLowerCase(); };
-  const withPats = sms.filter(([, sm]) => (sm.angles || []).length).map(x => x[1]);
-  const boost = withPats.filter(sm => sm.patternsBoostOnly), alone = withPats.filter(sm => !sm.patternsBoostOnly);
   const pats = sms.filter(([, sm]) => (sm.angles || []).length).map(([, sm]) => `<li><b>${esc(nameOf(sm))}</b><ul class="how-sub">${sm.angles.map(a =>
-    `<li>${sm.patternsBoostOnly ? plus : lv(a.tier)}<span>${esc(PATTERN_BET[a.key] || a.name)} <span class="muted">· won ${a.w} of ${a.w + a.l} (${recPct(a)}%)${a.roi ? `, about ${fmtUsd(Math.round(a.roi * 100))} profit per $100` : ''}${a.late ? ` · checked in the last ${a.late} hours before the game` : ''}</span></span></li>`).join('')}</ul></li>`).join('');
+    `<li>${plus}<span>${esc(PATTERN_BET[a.key] || a.name)} <span class="muted">· won ${a.w} of ${a.w + a.l} (${recPct(a)}%)${a.roi ? `, about ${fmtUsd(Math.round(a.roi * 100))} profit per $100` : ''}${a.late ? ` · checked in the last ${a.late} hours before the game` : ''}</span></span></li>`).join('')}</ul></li>`).join('');
   const bar = k => { const r = ((sportModel(k) || {}).edge || {}).spread; return r && r[0] ? fmtNum(r[0].lean) : '–'; };
   return `<p>Our number is how much we think a team wins by, from several rating sites mixed together. When it’s far enough from DraftKings’ spread, that’s a pick. The further off, the more stars. A few picks don’t need a gap at all: shooting luck in the NBA and wind in the NFL catch things DraftKings’ number misses.</p>
     <p class="how-ex"><b>Example</b> DraftKings has the Bills −3. Our number has the Bills winning by 7. That’s 4 points off, so in the NFL it’s a ★★ pick ($5) on the Bills −3.</p>
@@ -3230,7 +3273,7 @@ function howPicks() {
       <li><b>Hockey is its own thing.</b> Nothing beat the puck line or the totals, so hockey only bets favorites to win outright, when our own rating likes them more than DraftKings does. That rating takes hot and cold shooting and goaltending out of each team’s games.</li>
     </ul>
     <h4 class="how-h">Patterns</h4>
-    <p>Betting spots with a long winning record at DraftKings. If one agrees with a pick, the pick gets an extra star.${boost.length ? ` In ${esc(andList(boost.map(inName)))}, that’s all a pattern does.` : ''}${alone.length ? ` In ${esc(andList(alone.map(inName)))}, a pattern can also pick by itself when our number agrees or is close (one star less if it’s only close).` : ''}</p>
+    <p>Betting spots with a long winning record at DraftKings. In every sport, a pattern never makes a pick on its own. If one agrees with a pick our numbers already made, that pick gets an extra star.</p>
     <ul class="how-list">${pats}</ul>
     <h4 class="how-h">Locked picks</h4>
     <p>A pick is saved at the first line and price we see. It wins or loses at that line, even if the line moves later. The Tracker’s “Line moved our way” shows how often DraftKings moved toward our pick afterward, which is a good sign.</p>`;
@@ -3339,6 +3382,7 @@ document.addEventListener('change', e => {
   renderSheet();
 });
 document.addEventListener('submit', e => {
+  if (e.target.matches && e.target.matches('.cbb-form')) { e.preventDefault(); submitCbb(e.target); return; }
   if (!e.target.matches || !e.target.matches('.trk-form')) return;
   e.preventDefault();
   submitTrackForm();

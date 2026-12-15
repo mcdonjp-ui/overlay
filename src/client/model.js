@@ -665,10 +665,9 @@ function makePick(S, labels, b) {
 //     sport's `edge.spread` rules carry their records). Those lines tend to move toward our
 //     number before the game, which is why a pick is locked at the line it first appears with.
 //     4.3: a rule can set separate cutoffs (and records) for underdogs and favorites ({dog, fav}).
-//  2. A market pattern with a long record (the sport's `angles`). One that backs a pick from step
-//     1 lifts it a grade. On its own it keeps its grade when our number leans the same way, drops
-//     one when our number is about even, and is skipped when our number disagrees; in a sport with
-//     `patternsBoostOnly` (college basketball 7.0) it never picks on its own.
+//  2. A market pattern with a long record (the sport's `angles`). One that backs a pick from the
+//     steps above on the same bet lifts it a grade. 4.7: it never picks on its own, in any sport
+//     (college basketball 7.0 started it).
 // A sport's projection can say it isn't the tested model (pickable: false, e.g. its own ratings
 // failed to load); then nothing is picked from the number.
 //  1c. 4.4 (NBA): the shooting-luck fade. The projection's luckGap is how far taking shooting luck
@@ -679,7 +678,6 @@ function makePick(S, labels, b) {
 // Favorites stay possible picks: a spread on a favorite like any other, and in hockey a moneyline
 // favorite when our win chance beats DraftKings' by the sport's margin. A moneyline is never Strong.
 const UP = { lean: 'solid', solid: 'strong', strong: 'strong' };
-const DOWN = { strong: 'solid', solid: 'lean', lean: 'lean' };
 const shrunk = rec => (rec[0] + 50) / (rec[0] + rec[1] + 100);
 // The game's month and day on the US East Coast ("12-07"), for rules that only hold part of a season.
 export const monthDay = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t - 5 * 3600e3).toISOString().slice(5, 10) : null; };
@@ -758,20 +756,8 @@ export function pickFor(S, input, P) {
     if (best && t.market === best.market && t.side === best.side) {
       best.tier = TIERS.find(x => x.key === cap(UP[best.tier.key]));
       best.angle = angleOf(A);
-    } else if (!best && !S.patternsBoostOnly) {
-      // How far our own number leans toward the pattern's bet: points for spreads and totals,
-      // win chance for moneylines.
-      let lean = null;
-      if (t.market === 'spread' && Number.isFinite(P.margin)) lean = (t.side === 'home' ? P.margin : -P.margin) + t.line;
-      else if (t.market === 'total' && Number.isFinite(P.total)) lean = t.side === 'under' ? t.line - P.total : P.total - t.line;
-      else if (t.market === 'ml' && Number.isFinite(P.pHome)) lean = 25 * ((t.side === 'home' ? P.pHome : 1 - P.pHome) - noVig(input.dk.ml[t.side], input.dk.ml[t.side === 'home' ? 'away' : 'home']));
-      if (lean == null || lean >= -1.5) {
-        const { p, fair } = patternP(A, t, input.dk);
-        const key = cap(lean != null && lean >= 1 ? A.tier : DOWN[A.tier] || 'lean');
-        best = makePick(S, labels, { ...t, p, pFair: fair, tier: key, basis: 'pattern', angle: angleOf(A),
-          why: lean == null ? null : { kind: 'pattern', lean: r1(lean) } });
-      }
     }
+    // 4.7: in every sport a pattern only adds a star; it never picks on its own.
   }
   return best;
 }
