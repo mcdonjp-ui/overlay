@@ -21,6 +21,11 @@
 //   - A stretch of the margin (to undo the flat ratings) cut the record; Torvik's "pregame" line in
 //     super_sked is recomputed after the games (70-79% "wins"), so it can't be tested, and Torvik's
 //     dated archive (timemachine) answers 410 Gone.
+//   - Dec 15 (7.1), on 2023-24 and 2024-25, which 7.0 was never tuned on (research/bt_ncaab_old.js):
+//     underdogs 3-6 off went 398-398 at the opening line (52.7% over all four seasons): no longer
+//     picks. Underdogs 6+ won 132-68 (299-176 over four seasons), favorites 3+ 82-67 (125-102).
+//     Torvik's dated T-Rank (cbbdata) added nothing over TeamRankings, so 7.1 is 80/20.
+//     Overlay's totals: 50% against the closing totals in every season (52-55% at the open).
 // Run: paste this file into the Overlay tab's console, await BX.load(), then BX.attach(2026, v),
 // BX.attach(2027, v) and BX.report(2026) / BX.report(2027), with v = { a3: .5, aft: .5, k3: 250, kft: 100 }.
 window.BX = window.BX || {};
@@ -41,10 +46,11 @@ window.BX = window.BX || {};
       seen.add(e.id);
       const h = (e.competitors || []).find(c => c.homeAway === 'home'), a = (e.competitors || []).find(c => c.homeAway === 'away');
       if (!h || !a) continue;
-      const ps = (e.odds || {}).pointSpread || {};
-      const ln = k => num(ps.home && ps.home[k] && ps.home[k].line);
+      const o = e.odds || {}, ps = o.pointSpread || {}, tt = o.total || {};
+      const ln = k => num(ps.home && ps.home[k] && ps.home[k].line), tl = k => num(tt.over && tt.over[k] && tt.over[k].line);
       const T = c => ({ id: String(c.id), loc: c.location || '', nm: c.name || '', dn: c.displayName || '' });
-      out.push({ id: e.id, date: e.date, et: etDate(e.date), neutral: !!e.neutralSite, h: T(h), a: T(a), hs: +h.score, as: +a.score, spO: ln('open'), spC: ln('close') ?? num((e.odds || {}).spread) });
+      out.push({ id: e.id, date: e.date, et: etDate(e.date), neutral: !!e.neutralSite, h: T(h), a: T(a), hs: +h.score, as: +a.score, spO: ln('open'), spC: ln('close') ?? num(o.spread),
+        tO: tl('open'), tC: tl('close') ?? num(o.overUnder), book: (o.provider && (o.provider.displayName || o.provider.name)) || '' });
     }
     return out;
   };
@@ -180,10 +186,10 @@ window.BX = window.BX || {};
       const R = BX.solve(logs, { ...opt, asOf: d }, useLuck ? BX.luck(logs, d, v) : undefined);
       for (const g of games) {
         if (g.et !== d) continue;
-        g.ov = null;
+        g.ov = null; g.ovt = null;
         const hn = nameOf.get(g.h.id), an = nameOf.get(g.a.id);
         const p = R && hn && an ? BX.project(R, hn, an, g.neutral) : null;
-        if (p) { g.ov = (v.stretch || 1) * p.m; n++; }
+        if (p) { g.ov = (v.stretch || 1) * p.m; g.ovt = p.t; n++; }
       }
     }
     return n;
