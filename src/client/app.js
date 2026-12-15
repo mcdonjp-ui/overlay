@@ -1092,6 +1092,34 @@ function parseInjuries(json) {
   }
   return out;
 }
+// 4.5: open-air NFL stadiums by home team (lat, lon), for the wind rule (models/nfl.js). Domes,
+// retractable roofs and neutral sites are left out, as in the tests.
+const NFL_OPEN_AIR = { BAL: [39.278, -76.623], BUF: [42.774, -78.787], CAR: [35.226, -80.853], CHI: [41.862, -87.617], CIN: [39.095, -84.516],
+  CLE: [41.506, -81.7], DEN: [39.744, -105.02], GB: [44.501, -88.062], JAX: [30.324, -81.637], KC: [39.049, -94.484], MIA: [25.958, -80.239],
+  NE: [42.091, -71.264], NYG: [40.814, -74.074], NYJ: [40.814, -74.074], PHI: [39.901, -75.168], PIT: [40.447, -80.016], SEA: [47.595, -122.332],
+  SF: [37.403, -121.97], TB: [27.976, -82.503], TEN: [36.166, -86.771], WSH: [38.908, -76.864] };
+// The forecast wind (mph) for each open-air NFL game starting in the next 36 hours: the average of
+// the four hours from kickoff, as tested. gameId -> mph.
+async function loadWind(sb, fresh) {
+  const out = new Map(), now = Date.now(), seen = new Set(), todo = [];
+  for (const x of sb || []) if (x.ok) for (const ev of (x.v.data && x.v.data.events) || []) {
+    const g = parseEvent(ev, 'nfl');
+    if (!g || seen.has(g.id)) continue;
+    seen.add(g.id);
+    const t = Date.parse(g.date), c = NFL_OPEN_AIR[g.home.abbr];
+    if (g.state === 'pre' && !g.neutral && g.indoor !== true && c && t > now - 3600e3 && t < now + 36 * 3600e3) todo.push({ g, t, c });
+  }
+  await pool(todo, 4, async ({ g, t, c }) => {
+    const k = new Date(t).toISOString();
+    const r = await getJSON(`/api/src/wind?lat=${c[0]}&lon=${c[1]}&date=${k.slice(0, 10)}`, { fresh, timeout: 8000 });
+    const H = r.data && r.data.hourly;
+    if (!H || !Array.isArray(H.time) || !Array.isArray(H.wind_speed_10m)) return;
+    const i0 = H.time.indexOf(`${k.slice(0, 13)}:00`);
+    const v = i0 < 0 ? [] : H.wind_speed_10m.slice(i0, i0 + 4).filter(Number.isFinite);
+    if (v.length) out.set(g.id, Math.round((10 * v.reduce((a, b) => a + b, 0)) / v.length) / 10);
+  });
+  return out;
+}
 function normWeather(w) {
   if (!w) return null;
   const n = v => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -1118,6 +1146,7 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
       if (lk === 'nhl') jobs.mp = settle(loadMoneyPuck(endYearSeason(today) - 1, fresh));
       if (lk === 'nfl') jobs.epa = settle(loadNflverse(footballSeason(today), fresh));
       if (lk === 'nfl') jobs.ovr = settle(soft(loadOverlayNfl(footballSeason(today), fresh), 12000));
+      if (lk === 'nfl') jobs.wind = settle(soft(jobs.sb.then(sb => loadWind(sb, fresh)), 9000));
       if (lk === 'nba') { jobs.eff = settle(loadNbaEfficiency(fresh)); jobs.ovr = settle(soft(loadOverlayNba(endYearSeason(today), fresh), 15000)); }
     } else {
       const season = lk === 'ncaaf' ? footballSeason(today) : endYearSeason(today);
@@ -1173,6 +1202,7 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
       if (R.epa) next.epa = R.epa.ok ? R.epa.v : (raw.epa || null);
       if (R.eff) next.eff = R.eff.ok ? R.eff.v : (raw.eff || null);
       if (R.ovr) next.ovr = R.ovr.ok ? R.ovr.v : (raw.ovr || null);
+      if (R.wind) next.wind = R.wind.ok ? R.wind.v : (raw.wind || null);
     } else if (R.pi) {
       next.pi = R.pi.ok ? R.pi.v : (raw.pi || new Map());
       if (R.pace) next.pace = R.pace.ok ? R.pace.v : (raw.pace || null);
@@ -1248,6 +1278,7 @@ function computeGame(g) {
     eff: g.league === 'nba' ? effFor(raw.eff, g) : null,
     xgr: g.league === 'nhl' && raw.xgRatings ? { home: raw.xgRatings.teams.get(g.home.id) || null, away: raw.xgRatings.teams.get(g.away.id) || null, lg: raw.xgRatings.lg } : null,
     recent, injuries: { home: injH, away: injA }, weather: g.wx, outdoor: g.outdoor,
+    wind: g.league === 'nfl' && raw.wind ? (raw.wind.get(g.id) ?? null) : null,
     market: g.market, dk: g.dk, labels: { home: g.home.abbr, away: g.away.abbr },
     pace: g.league === 'ncaab' ? paceFor(raw.pace, g) : null,
     overlay: overlayFor(raw, g), date: g.date, hoursToStart: (Date.parse(g.date) - Date.now()) / 3600e3,
@@ -1432,6 +1463,9 @@ function whyText(g, b) {
   } else if (b.basis === 'number' && w && w.kind === 'luck') {
     out.push(`Shooting luck: take the hot and cold shooting from three and the free-throw line out of both teams' games this season, and our ratings like ${A} by ${fmtNum(w.gap)} more points. DraftKings had ${A} ${fmtLine(w.line)}.`);
     if (w.rec) out.push(`Picks like this won ${w.rec[0]} of ${w.rec[0] + w.rec[1]} (${recP(w.rec)}%) in testing${w.about ? `, ${w.about}` : ''}.`);
+  } else if (b.basis === 'number' && w && w.kind === 'wind') {
+    out.push(`Wind: about ${w.mph} mph is forecast at kickoff. Wind cuts scoring more than DraftKings' total of ${w.line} allows for, so we take the under, whatever our number says.`);
+    if (w.rec) out.push(`Unders with ${w.cut}+ mph in the forecast won ${w.rec[0]} of ${w.rec[0] + w.rec[1]} (${recP(w.rec)}%) in testing${w.about ? `, ${w.about}` : ''}.`);
   } else if (b.basis === 'number' && w && w.kind === 'ml') {
     out.push(`We give ${A} ${w.our}% to win; DraftKings' price says ${w.line}%. A newer kind of pick, so 1 star at most until it has a record.`);
   }
@@ -1454,6 +1488,7 @@ function reasonForPreview(g, b) {
     return `Overlay's projection: ${ours}. Most people expect ${exp}. A ${fmtNum(w.gap)}-${unit.slice(0, -1)} gap${w.rec ? `; picks with a gap this size came true ${w.rec[0]} of ${w.rec[0] + w.rec[1]} times (${recP(w.rec)}%) in testing${w.about ? `, ${w.about}` : ''}` : ''}.`;
   }
   if (b.basis === 'number' && w && w.kind === 'luck') return `Without the hot and cold shooting in both teams' games this season, Overlay likes ${A.name} by ${fmtNum(w.gap)} more points than their results say${w.rec ? `; picks like this came true ${w.rec[0]} of ${w.rec[0] + w.rec[1]} times (${recP(w.rec)}%) in testing` : ''}.`;
+  if (b.basis === 'number' && w && w.kind === 'wind') return `About ${w.mph} mph of wind is forecast at kickoff, and wind cuts scoring more than most people expect: games with ${w.cut}+ mph in the forecast finished below the expected total ${w.rec[0]} of ${w.rec[0] + w.rec[1]} times (${recP(w.rec)}%) in testing.`;
   if (b.basis === 'number' && w && w.kind === 'ml') return `Overlay gives ${A.name} a ${w.our}% chance to win; most people expect about ${w.line}%. A new kind of pick with no record yet.`;
   if (b.angle) return `${b.angle.plain} ${b.angle.w} of ${b.angle.w + b.angle.l} times (${recPct(b.angle)}%) since ${b.angle.since}.`;
   return "Overlay's pick, made earlier from its projection.";
@@ -1703,6 +1738,7 @@ function reasonText(g, noRec) { // noRec: the row already shows the test record 
   const u = LEAGUES[g.league].kind === 'hockey' ? 'goals' : 'pts';
   if (b.basis === 'number' && w && w.kind === 'spread') return `Our number is ${fmtNum(w.gap)} ${u} off the line${w.rec && !noRec ? ` · won <b>${recP(w.rec)}%</b> in testing` : ''}${b.angle ? ' · fits a pattern' : ''}`;
   if (b.basis === 'number' && w && w.kind === 'luck') return `Shooting luck ${fmtNum(w.gap)} pts${w.rec && !noRec ? ` · won <b>${recP(w.rec)}%</b> in testing` : ''}`;
+  if (b.basis === 'number' && w && w.kind === 'wind') return `Wind ${w.mph} mph at kickoff${w.rec && !noRec ? ` · won <b>${recP(w.rec)}%</b> in testing` : ''}`;
   if (b.basis === 'number' && w && w.kind === 'ml') return `We say ${w.our}% to win, DraftKings ${w.line}%`;
   if (b.angle) return `${esc(b.angle.name)} · <b>${b.angle.w}–${b.angle.l}</b> since ${esc(b.angle.since)}`;
   if (b.basis === 'locked') return lockedReason(b.whyText) || 'Locked earlier · open it for why';
@@ -1713,6 +1749,8 @@ function lockedReason(t) {
   t = String(t || '');
   const lk = t.match(/^Shooting luck: .*? by ([\d.]+) more points/);
   if (lk) { const rr = t.match(/\((\d+)%\)/); return `Shooting luck ${lk[1]} pts${rr ? ` · won <b>${rr[1]}%</b> in testing` : ''}`; }
+  const wd = t.match(/^Wind: about (\d+) mph/);
+  if (wd) { const rr = t.match(/\((\d+)%\)/); return `Wind ${wd[1]} mph at kickoff${rr ? ` · won <b>${rr[1]}%</b> in testing` : ''}`; }
   const gap = t.match(/([\d.]+) (points|goals) apart/), rec = t.match(/\((\d+)%\)/);
   if (gap) return `Our number was ${gap[1]} ${gap[2] === 'goals' ? 'goals' : 'pts'} off the line${rec ? ` · won <b>${rec[1]}%</b> in testing` : ''}`;
   if (/pattern/i.test(t) && rec) return `Betting pattern · won <b>${rec[1]}%</b>`;
@@ -3086,6 +3124,12 @@ function howPicks() {
   const rows = sms.map(([k, sm]) => {
     const E = sm.edge || {}, r = (E.spread || [])[0], u = LEAGUES[k].kind === 'hockey' ? 'goals' : 'pts';
     if (r && r.about) notes.push(`${nameOf(sm)}’s gaps only count ${esc(r.about)}. After that, only its patterns pick.`);
+    let wind = '';
+    if (E.windUnder) {
+      const W = E.windUnder;
+      wind = `<tr><th scope="row">${esc(nameOf(sm))}<small>wind unders</small></th>${cell(W.min, 'mph', W.rec)}<td class="muted">–</td></tr>`;
+      notes.push(`${nameOf(sm)} wind unders: when ${fmtNum(W.min)}+ mph of wind is forecast at kickoff in an open-air stadium, we take the under, even if our number matches DraftKings’. It shows up the day before the game, when the forecast is good.`);
+    }
     if (E.luckFade) {
       const F = E.luckFade;
       notes.push(`${nameOf(sm)} picks come from shooting luck: we rate every team twice, on its real scores and with its hot and cold shooting from three and the free-throw line taken out. When the second rating likes a team by ${fmtNum(F.min)}+ more points, we take that team${F.about ? ` (${esc(F.about)})` : ''}.`);
@@ -3099,7 +3143,7 @@ function howPicks() {
     let cells = '<td colspan="2" class="muted">Patterns only</td>';
     if (r) cells = cell(r.lean, u, r.rec.lean) + (r.solid != null ? cell(r.solid, u, r.rec.solid) : '<td class="muted">–</td>');
     else if (E.mlFav) cells = `<td colspan="2">The favorite to win, when our win chance is ${Math.round(E.mlFav.lean * 100)}+ points higher than DraftKings’ odds give it (like 64% vs 60%)<small>new, no test record yet</small></td>`;
-    return `<tr><th scope="row">${esc(nameOf(sm))}</th>${cells}</tr>`;
+    return `<tr><th scope="row">${esc(nameOf(sm))}</th>${cells}</tr>${wind}`;
   }).join('');
   const plus = '<span class="how-lv"><span class="tier tier-lean stars" role="img" aria-label="adds a star" title="adds a star">+★</span></span>';
   const inName = sm => { const n = nameOf(sm); return /^[A-Z]{2,}$/.test(n) ? `the ${n}` : n.toLowerCase(); };
@@ -3108,7 +3152,7 @@ function howPicks() {
   const pats = sms.filter(([, sm]) => (sm.angles || []).length).map(([, sm]) => `<li><b>${esc(nameOf(sm))}</b><ul class="how-sub">${sm.angles.map(a =>
     `<li>${sm.patternsBoostOnly ? plus : lv(a.tier)}<span>${esc(PATTERN_BET[a.key] || a.name)} <span class="muted">· won ${a.w} of ${a.w + a.l} (${recPct(a)}%)${a.roi ? `, about ${fmtUsd(Math.round(a.roi * 100))} profit per $100` : ''}${a.late ? ` · checked in the last ${a.late} hours before the game` : ''}</span></span></li>`).join('')}</ul></li>`).join('');
   const bar = k => { const r = ((sportModel(k) || {}).edge || {}).spread; return r && r[0] ? fmtNum(r[0].lean) : '–'; };
-  return `<p>Our number is how much we think a team wins by, from several rating sites mixed together. When it’s far enough from DraftKings’ spread, that’s a pick. The further off, the more stars.</p>
+  return `<p>Our number is how much we think a team wins by, from several rating sites mixed together. When it’s far enough from DraftKings’ spread, that’s a pick. The further off, the more stars. A few picks don’t need a gap at all: shooting luck in the NBA and wind in the NFL catch things DraftKings’ number misses.</p>
     <p class="how-ex"><b>Example</b> DraftKings has the Bills −3. Our number has the Bills winning by 7. That’s 4 points off, so in the NFL it’s a ★★ pick ($5) on the Bills −3.</p>
     <div class="how-sizes">${['lean', 'solid', 'strong'].map(lv).join('')}</div>
     <p class="menu-note">Bet sizes follow Your unit above.</p>
@@ -3120,6 +3164,7 @@ function howPicks() {
     <ul class="how-why">
       <li><b>Points matter more in some sports.</b> Lots of NFL games end on exactly 3 or 7, so ${bar('nfl')} points is a big gap.</li>
       <li><b>The NBA is the sharpest.</b> No plain gap between our number and DraftKings’ held up there, so NBA picks come only from shooting luck, which beat even DraftKings’ final lines in tests.</li>
+      <li><b>Wind beats the NFL total.</b> In 21 seasons of games, no team rating beat the NFL’s final spreads. Wind did beat the final totals: unders won when 9+ mph was in the forecast. So in the NFL, wind comes first.</li>
       <li><b>Some are harder to call.</b> College football has huge mismatches and our number misses by more, so it needs ${bar('ncaaf')}.</li>
       <li><b>More stars need proof.</b> A sport only gets ★★ when its tests show bigger gaps winning more often. The NBA’s shooting-luck picks didn’t win more at bigger gaps, and hockey’s rule is new with no record yet, so both stay at ★ for now.</li>
       <li><b>Hockey is its own thing.</b> Nothing beat the hockey spread in two seasons of tests, so hockey only bets favorites to win outright.</li>

@@ -674,6 +674,8 @@ function makePick(S, labels, b) {
 //  1c. 4.4 (NBA): the shooting-luck fade. The projection's luckGap is how far taking shooting luck
 //     out of Overlay's rating moves the game toward the home side; at the sport's edge.luckFade.min
 //     or more, bet the side it moves toward at DraftKings' spread, at the smallest stake.
+//  0. 4.5 (NFL): wind. A forecast of edge.windUnder.min+ mph at kickoff outdoors is the under, ahead
+//     of everything else (input.wind: the forecast's average over the game's first four hours).
 // Favorites stay possible picks: a spread on a favorite like any other, and in hockey a moneyline
 // favorite when our win chance beats DraftKings' by the sport's margin. A moneyline is never Strong.
 const UP = { lean: 'solid', solid: 'strong', strong: 'strong' };
@@ -701,8 +703,18 @@ export function pickFor(S, input, P) {
   const labels = input.labels || { home: 'HOME', away: 'AWAY' };
   const E = (S && S.edge) || {}, X = linesOf(input), md = monthDay(input.date);
   let best = null;
+  // 0. wind (sports with edge.windUnder): outdoors, with the forecast wind at kickoff at the rule's
+  //    mph or more and the game within its hours, the under at DraftKings' total. It comes first and
+  //    doesn't need our number to be off the line: wind cuts scoring more than totals allow for.
+  const WU = E.windUnder;
+  if (WU && X.total && input.outdoor !== false && Number.isFinite(input.wind) && input.wind >= WU.min
+    && Number.isFinite(input.hoursToStart) && input.hoursToStart <= WU.hours) {
+    const price = X.total.underPrice, rec = WU.rec, p = shrunk(rec);
+    best = makePick(S, labels, { market: 'total', side: 'under', line: X.total.line, price, p, pModel: p, pFair: noVig(price, X.total.overPrice), tier: 'lean', basis: 'number',
+      why: { kind: 'wind', mph: Math.round(input.wind), line: X.total.line, cut: WU.min, rec, about: WU.about || '' } });
+  }
   // 1. our number against the spread
-  const rule = X.spread && P.pickable !== false && ruleFor(E.spread, md);
+  const rule = !best && X.spread && P.pickable !== false && ruleFor(E.spread, md);
   if (rule && Number.isFinite(P.margin)) {
     const gapHome = P.margin + X.spread.home; // above 0: the home side is worth more than its line
     const side = gapHome > 0 ? 'home' : 'away', gap = Math.abs(gapHome);
