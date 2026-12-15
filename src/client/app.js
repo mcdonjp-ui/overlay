@@ -2602,7 +2602,7 @@ function gameRow(g, grouped) {
     const windLater = !!(WU && NFL_OPEN_AIR[g.home.abbr] && !g.neutral && g.indoor !== true && Date.parse(g.date) - Date.now() > WU.hours * 3600e3);
     cf = `${dial(b ? b.conf : null, tk, 46)}${b ? tierBadge(tk, b.tier.label) : `<span class="tier tier-none">${g.model ? (lined ? 'No pick' : 'No line') : 'No data'}</span>`}`;
     gp = b ? `<div class="pk-l">${esc(b.label)}<span class="pr">${esc(fmtPrice(b.price))}</span></div>${trkTag(g)}<div class="why">${reasonText(g)}</div>`
-      : `<div class="nopick">${g.model ? (lined ? (windLater ? 'No pick yet: our numbers are close to the line. We check the wind the day before.' : 'No pick: our numbers are close to the line.') : 'No betting line posted yet.') : g.noModel === 'no-ratings' ? 'Not enough rating data for this matchup.' : 'Projection unavailable.'}</div>${trkTag(g)}`;
+      : `<div class="nopick">${g.model ? (lined ? (windLater ? 'No pick yet: our numbers aren’t far enough from the line. We check the wind the day before.' : 'No pick: our numbers aren’t far enough from the line.') : 'No betting line posted yet.') : g.noModel === 'no-ratings' ? 'Not enough rating data for this matchup.' : 'Projection unavailable.'}</div>${trkTag(g)}`;
   } else {
     const sb = g.snap && g.snap.best, gr = gradeOf(g);
     cf = sb ? `${dial(sb.conf, tierKey(sb), 46)}<span class="tier tier-plain">Pregame</span>` : '';
@@ -2866,8 +2866,8 @@ function pickCard(g) {
   if (!m) return g.market ? `<section class="pick-card none">${trackBlock(g)}</section>` : '';
   const b = isPick(m.best) ? m.best : null;
   if (!b) {
-    const lean = m.best && m.best.label ? ` Our numbers lean slightly to ${m.best.label}, not enough to bet.` : '';
-    const why = g.dk || g.market ? `No pick on this game. Our numbers are close to the sportsbook’s, and no betting pattern with a long record fits.${lean}` : 'No betting line yet, so no pick.';
+    const lean = m.best && m.best.label ? ` Our numbers lean to ${m.best.label}, but not enough to bet.` : '';
+    const why = g.dk || g.market ? `No pick on this game. Our numbers aren’t far enough from the sportsbook’s to bet.${lean}` : 'No betting line yet, so no pick.';
     return `<section class="pick-card none"><div class="pc-head"><h3>Our pick</h3></div><p class="pc-none">${esc(why)}</p>${g.market ? trackBlock(g) : ''}</section>`;
   }
   const tk = tierKey(b), stake = stakeUsd(tk), why = b.basis === 'locked' ? b.whyText || '' : whyText(g, b);
@@ -3242,7 +3242,9 @@ function howPicks() {
       return `<tr><th scope="row">${esc(nameOf(sm))}<small>shooting luck</small></th>${cell(F.min, u, F.rec)}<td class="muted">–</td></tr>`;
     }
     if (r && (r.dog || r.fav)) {
-      const side = (who, R) => (R && R.lean != null ? `<tr><th scope="row">${esc(nameOf(sm))}<small>${who}</small></th>${cell(R.lean, u, R.rec.lean)}${R.solid != null ? cell(R.solid, u, R.rec.solid) : '<td class="muted">–</td>'}</tr>` : '');
+      const none = '<td class="muted">–</td>';
+      const side = (who, R) => (R && (R.lean != null || R.solid != null) ? `<tr><th scope="row">${esc(nameOf(sm))}<small>${who}</small></th>${R.lean != null ? cell(R.lean, u, R.rec.lean) : none}${R.solid != null ? cell(R.solid, u, R.rec.solid) : none}</tr>` : '');
+      if (r.dog && r.dog.lean == null && r.dog.solid != null) notes.push(`${nameOf(sm)} underdogs need ${fmtNum(r.dog.solid)}+ points: closer than that, they won only about half the time in older seasons we tested.`);
       if (r.fav && r.fav.lean != null && r.fav.solid == null) notes.push(`${nameOf(sm)} favorites stay at ★ for now: in tests they won ${recP(r.fav.rec.lean)}% of the time.`);
       return side('underdogs', r.dog) + side('favorites', r.fav);
     }
