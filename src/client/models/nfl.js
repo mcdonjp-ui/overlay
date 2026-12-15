@@ -8,6 +8,12 @@
 // the totals it doesn't already include.
 // Picks: our number against DraftKings' spread, 2.5+ points apart a Lean and 3.5+ a Solid, tested
 // on the 2025 and 2026 seasons against DraftKings' opening lines. No market pattern held up.
+// 3.3 (Dec 2026): wind first. In an outdoor stadium with 9+ mph forecast at kickoff (Open-Meteo,
+// averaged over the game's first four hours), the under at DraftKings' total, whatever our number
+// says. Unders that windy won 98 of 169 against the closing total with the day-before forecast
+// (2024-26), 137 of 229 with the same-day forecast (2022-26), and 55% of 1,244 games since 2006 on
+// the wind measured at kickoff. Team ratings never beat the closing spread in 21 seasons (4,400
+// games, every version about 48-49%), so the spread rule stays only as it was.
 import { registerModel } from '../model.js';
 
 // Overlay's final 2025 ratings (points better than an average team on a neutral field, ESPN team
@@ -18,9 +24,10 @@ export const NFL_PRIOR = { season: 2025, teams: {
   28: -7.1, 29: -4.2, 30: 7.1, 33: -0.1, 34: 7.5 } };
 
 registerModel({
-  league: 'nfl', version: '3.2', label: 'NFL model',
+  league: 'nfl', version: '3.3', label: 'NFL model',
   sources: ['TeamRankings', 'Overlay ratings', 'ESPN FPI', 'nflverse EPA', 'DRatings', 'Season scoring'],
   edge: {
+    windUnder: { min: 9, hours: 30, rec: [98, 71], about: 'using the forecast from the day before' },
     spread: [{ lean: 2.5, solid: 3.5, rec: { lean: [22, 18], solid: [51, 32] }, about: '' }],
   },
   angles: [],
