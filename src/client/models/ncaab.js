@@ -1,27 +1,35 @@
-// College basketball model 7.0: 80% Overlay's own ratings, 10% TeamRankings, 10% Bart Torvik.
+// College basketball model 7.1: 80% Overlay's own ratings, 20% TeamRankings.
 //   Overlay's ratings (ratings.js) are KenPom-style adjusted efficiency and tempo from every
-//   Division I game this season, with shooting luck taken out: half of a team's hot or cold night
-//   from three and the free-throw line, against its own season rate, comes off its points.
-//   TeamRankings' predictive rating and Torvik's T-Rank help fuel it at 10% each.
+//   Division I game this season (Bart Torvik's game files), with shooting luck taken out: half of
+//   a team's hot or cold night from three and the free-throw line, against its own season rate,
+//   comes off its points. TeamRankings' predictive rating is the other 20%.
 // Picks (see pickFor in model.js), all season, against DraftKings' spread:
-//   - An underdog 3 to 6 points better than its line is ★, 6+ is ★★. A favorite 3+ points better
-//     is ★ (its record is about even, so it stays at the smallest bet).
+//   - An underdog 6+ points better than its line is ★★. A favorite 3+ points better is ★.
 //   - Patterns no longer pick on their own; one that agrees with a pick adds a star.
-// Tested on the 2025-26 season and 2026-27 through Dec 13 against DraftKings' opening lines
-// (research/bt_box.js): underdogs 3-6 points off won 380-304, 6+ won 219-139, favorites 3+ won
-// 52-51. Torvik's past ratings aren't kept anywhere, so the test used TeamRankings for the whole
-// outside 20%. Without Overlay's ratings (its file failed to load) the page falls back to the 6.1
-// blend for the projection but makes no picks.
+// Tested on four seasons against the opening lines (research/bt_box.js, research/bt_ncaab_old.js):
+// DraftKings' for 2023-24, 2025-26 and 2026-27 through Dec 14, ESPN BET's for 2024-25, games with
+// both ratings. Underdogs 6+ points off won 299-176 (132-68 in 2023-25, which 7.0 was never tuned
+// on), favorites 3+ won 125-102.
+// 7.1 (Dec 2026), from the two older seasons:
+//   - Underdogs 3 to 6 points off (7.0's ★) went 398-398, a coin flip that loses after the
+//     sportsbook's cut (52.7% over all four seasons), so they're no longer picks.
+//   - Torvik's day-by-day T-Rank (cbbdata, which stops after 2024-25) was less accurate than
+//     TeamRankings in every stretch and added nothing to the picks (80/10/10 598-513 vs 80/20
+//     600-518 at the open, 51.5% vs 52.1% at the close), so TeamRankings gets the whole 20%.
+//     KenPom is the same kind of rating, so it isn't worth paying for.
+// Without Overlay's ratings (its file failed to load) the page falls back to the 6.1 blend for
+// the projection but makes no picks.
 import { registerModel, r1, dogIn } from '../model.js';
 import { projectEfficiency } from '../ratings.js';
 
 registerModel({
-  league: 'ncaab', version: '7.0', label: 'College basketball model',
-  sources: ['Overlay ratings', 'TeamRankings', 'Bart Torvik'],
+  league: 'ncaab', version: '7.1', label: 'College basketball model',
+  sources: ['Overlay ratings', 'TeamRankings'],
   edge: {
     spread: [
-      { dog: { lean: 3, solid: 6, rec: { lean: [380, 304], solid: [219, 139] } },
-        fav: { lean: 3, solid: null, rec: { lean: [52, 51] } }, about: '' },
+      // lean: null — underdogs have no ★ tier, only ★★ at 6+.
+      { dog: { lean: null, solid: 6, rec: { solid: [299, 176] } },
+        fav: { lean: 3, solid: null, rec: { lean: [125, 102] } }, about: '' },
     ],
   },
   // Patterns add a star to a pick from our number on the same side. Records at DraftKings' closing
@@ -83,10 +91,10 @@ registerModel({
     if (I.dr && Number.isFinite(I.dr.homePts) && Number.isFinite(I.dr.awayPts)) {
       parts.push({ key: 'dr', label: 'DRatings', margin: I.dr.homePts - I.dr.awayPts, total: I.dr.homePts + I.dr.awayPts, w: 1 });
     }
-    // 7.0: with Overlay's ratings, the number is Overlay 80%, TeamRankings 10%, Torvik 10%. Without
-    // them it falls back to 6.1's blend (TeamRankings 4, BPI 1.5, Torvik 1.5, DRatings 1) and
-    // makes no picks, since that isn't the tested model.
-    if (parts.some(x => x.key === 'overlay')) return { parts: parts.filter(x => ['overlay', 'tr', 'torvik'].includes(x.key)), pace, lgBase };
+    // 7.1: with Overlay's ratings, the number is Overlay 80%, TeamRankings 20%. Without them it
+    // falls back to 6.1's blend (TeamRankings 4, BPI 1.5, Torvik 1.5, DRatings 1) and makes no
+    // picks, since that isn't the tested model.
+    if (parts.some(x => x.key === 'overlay')) return { parts: parts.filter(x => x.key === 'overlay' || x.key === 'tr').map(x => (x.key === 'tr' ? { ...x, w: 2 } : x)), pace, lgBase };
     const W6 = { tr: 4, bpi: 1.5, torvik: 1.5, dr: 1 };
     return { parts: parts.map(x => ({ ...x, w: W6[x.key] ?? x.w })), pace, lgBase, pickable: false };
   },
