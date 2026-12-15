@@ -795,6 +795,10 @@ class H(BaseHTTPRequestHandler):
             return send_text(self, covers_html('ncaab' if 'ncaab' in m.group(1) else 'ncaaf'), 'text/html; charset=utf-8')
         if re.match(r'^/snap_counts/snap_counts_20\d\d\.csv$', p):
             return send_text(self, snaps_csv(), 'text/csv')
+        if p == '/api/torvik/ratings/archive':  # cbbdata: a stand-in for its Parquet file
+            if q.get('key') != 'mock-cbb-key-123': return self.send({'error': 'key'}, 401)
+            data = b'PAR1' + json.dumps({'year': q.get('year')}).encode() + b'PAR1'
+            self.send_response(200); self.send_header('content-type', 'application/octet-stream'); self.send_header('content-length', str(len(data))); self.end_headers(); self.wfile.write(data); return
         if p == '/v1/forecast':  # Open-Meteo: windy at Soldier Field (15 mph), calm everywhere else
             d0 = datetime.strptime(q.get('start_date', '2026-01-01'), '%Y-%m-%d')
             hours = [(d0 + timedelta(hours=i)).strftime('%Y-%m-%dT%H:00') for i in range(48)]
@@ -860,6 +864,13 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get('content-length') or 0)
         body = self.rfile.read(n).decode()
+        if self.path in ('/api/auth/register', '/api/auth/login'):  # cbbdata: one account, mock/secret
+            try: b = json.loads(body or '{}')
+            except Exception: b = {}
+            ok = b.get('username') == 'jamesmock' and b.get('password') == 'secret123'
+            if self.path.endswith('register'):
+                return self.send({'message': 'created'}, 201 if b.get('email') and b.get('confirm_password') == b.get('password') else 400)
+            return self.send(['mock-cbb-key-123'] if ok else {'error': 'bad'}, 200 if ok else 401)
         if self.path == '/v1/messages':
             if self.headers.get('x-api-key') != 'test-claude-key':
                 return self.send({'type': 'error', 'error': {'type': 'authentication_error', 'message': 'invalid x-api-key'}}, 401)

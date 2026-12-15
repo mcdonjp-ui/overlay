@@ -13,7 +13,7 @@ NEED = ['Example', 'Bills −3', '★★ pick ($5)', 'How far off we need to be'
         'underdogs', 'favorites', 'won 56% of 684', 'won 61% of 358', 'won 50% of 103', 'College basketball favorites stay at ★ for now',
         'won 62% of 55', 'about $4.80 profit per $100', '★★★ only happens when a pattern adds a star to a ★★ pick', 'Why the sports are different',
         'at least 53 of every 100', '2.5 points is a big gap', 'it needs 5.', 'More stars need proof', 'hockey’s rule has a short record', 'Nothing beat the puck line or the totals',
-        'Patterns', 'shooting luck', 'won 56% of 480', 'The NBA is the sharpest', 'NBA picks come from shooting luck', 'In college basketball, that’s all a pattern does', 'In the NBA, a pattern can also pick by itself',
+        'Patterns', 'shooting luck', 'won 56% of 480', 'The NBA is the sharpest', 'NBA picks come from shooting luck', 'In every sport, a pattern never makes a pick on its own',
         'about $11 profit per $100', 'checked in the last 3 hours before the game', 'Locked picks', 'Line moved our way',
         'wind unders', '9+ mph', 'won 58% of 169', 'NFL wind unders: when 9+ mph', 'Wind beats the NFL total', 'A few picks don’t need a gap at all']
 
@@ -48,7 +48,7 @@ with sync_playwright() as p:
         trs = pg.locator('.menu .how-tbl tbody tr').count()
         if trs != 7: problems.append(f'{label}: table has {trs} rows (5 sports, college basketball split into underdogs and favorites, NFL wind unders)')
         pats = pg.locator('.menu .how-sub li').count()
-        if pats != 3: problems.append(f'{label}: {pats} pattern rows')
+        if pats != 2: problems.append(f'{label}: {pats} pattern rows (4.7: college basketball only; patterns just add a star)')
         xs = pg.locator('.menu .how-sub li > span:not(.how-lv)').evaluate_all('els => [...new Set(els.map(e => Math.round(e.getBoundingClientRect().left)))]')
         if len(xs) != 1: problems.append(f'{label}: pattern text starts at {xs}')
         if pg.evaluate('document.documentElement.scrollWidth > window.innerWidth + 1'): problems.append(f'{label}: page scrolls sideways')
@@ -59,7 +59,7 @@ with sync_playwright() as p:
         sizes = pg.locator('.menu .how-sizes').inner_text().replace('\n', ' ')
         notes.append(f'{label} sizes at $20: {sizes}')
         if not re.search(r'\$10.*\$20.*\$40', sizes): problems.append(f'{label}: unit not applied: {sizes!r}')
-        if '$10' not in pg.locator('.menu .how-sub li').first.inner_text(): problems.append(f'{label}: pattern rows ignore the unit')
+        if '+★' not in pg.locator('.menu .how-sub li').first.inner_text(): problems.append(f'{label}: a pattern row should show +★')
         pg.click('[data-act=unit][data-v="5"]')
         pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
         # the tracker: "By stars", star chips, nothing says graded

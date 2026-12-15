@@ -1,0 +1,38 @@
+// 4.7: the cbbdata routes (connect once from Settings, then the Torvik archive for backtests).
+// Run against the local worker and mock: node test/cbbdata_api.mjs
+const B = process.env.BASE || 'http://127.0.0.1:8787';
+let cookie = '', pass = 0, fail = 0;
+const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } };
+const call = async (path, method = 'GET', body) => fetch(B + path, { method, headers: { cookie, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, redirect: 'manual' });
+const lr = await fetch(B + '/api/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'password=' + encodeURIComponent('correct horse battery'), redirect: 'manual' });
+cookie = (lr.headers.get('set-cookie') || '').split(';')[0];
+ok(cookie.startsWith('ov_s='), 'signed in');
+let r = await call('/api/cbbdata/status'); let j = await r.json();
+ok(r.status === 200 && j.connected === false && j.kv === true, 'not connected yet');
+r = await call('/api/src/cbbdata?path=torvik/ratings/archive&year=2026');
+ok(r.status === 409, 'no key yet: 409');
+r = await call('/api/cbbdata/connect', 'POST', { username: 'x', password: 'secret123' });
+ok(r.status === 400, 'a too-short username is refused before reaching cbbdata');
+r = await call('/api/cbbdata/connect', 'POST', { username: 'jamesmock', password: 'wrongpass' });
+j = await r.json();
+ok(r.status === 401 && j.error === 'login_failed', 'a wrong password: login_failed (and no key kept)');
+r = await call('/api/cbbdata/connect', 'POST', { username: 'newuser', email: 'n@example.com', password: 'whatever1' });
+j = await r.json();
+ok(r.status === 202 && j.error === 'created_no_key', 'made, but no key handed back yet: says so (the key comes by email)');
+r = await call('/api/cbbdata/status'); j = await r.json();
+ok(j.connected === false, 'still not connected');
+r = await call('/api/cbbdata/connect', 'POST', { username: 'jamesmock', email: 'j@example.com', password: 'secret123' });
+j = await r.json();
+ok(r.status === 200 && j.ok === true && j.created === true && !JSON.stringify(j).includes('mock-cbb-key'), 'account made and connected; the key never comes back to the page');
+r = await call('/api/cbbdata/status'); j = await r.json();
+ok(j.connected === true, 'connected');
+r = await call('/api/src/cbbdata?path=torvik/ratings/archive&year=2026&key=evil');
+const buf = Buffer.from(await r.arrayBuffer());
+ok(r.status === 200 && buf.slice(0, 4).toString() === 'PAR1' && buf.toString().includes('"year": "2026"'), 'the archive comes through with the saved key (a key in the request is ignored)');
+r = await call('/api/src/cbbdata?path=admin/users');
+ok(r.status === 400, 'only the listed cbbdata paths pass');
+r = await call('/api/cbbdata/connect', 'POST', { username: 'jamesmock', password: 'secret123' });
+j = await r.json();
+ok(r.status === 200 && j.ok === true && j.created === false, 'no email: sign in to an existing account');
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

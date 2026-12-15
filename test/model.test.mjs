@@ -245,7 +245,7 @@ assert.equal(pm.total.line, 42.5);
 ok('sharp books weighted');
 
 // --- every sport has its own model, version and pick patterns
-for (const [k, v] of Object.entries({ ncaab: '7.0', nfl: '3.3', nba: '4.0', nhl: '4.0', ncaaf: '3.1' })) {
+for (const [k, v] of Object.entries({ ncaab: '7.0', nfl: '3.3', nba: '4.1', nhl: '4.0', ncaaf: '3.1' })) {
   const S = M.sportModel(k);
   assert.ok(S && S.version === v && S.sources.length >= 3 && S.edge && (S.edge.spread || S.edge.mlFav || S.edge.luckFade), `${k} model ${S && S.version}`);
   for (const A of S.angles) assert.ok(A.w > A.l && A.name && A.plain && A.since && ['strong', 'solid', 'lean'].includes(A.tier), `${k} ${A.key}`);
@@ -306,8 +306,8 @@ assert.equal(pickOf('ncaab', dk1, r(4, 2)), null, 'BPI alone (no Overlay ratings
 // NBA: the under after a drop
 const nbaIn = { ratings: {}, pi: { home: { bpi: 3 }, away: { bpi: 0 } } };
 p = pickOf('nba', M.espnDkLines(espnOdds(-4.5, -4.5, 230, 228.5, -190, 160, -190, 160)), nbaIn);
-assert.ok(p && p.market === 'total' && p.side === 'under' && p.line === 228.5 && p.label === 'Under 228.5', 'NBA under after the total fell');
-assert.equal(pickOf('nba', M.espnDkLines(espnOdds(-4.5, -4.5, 230, 229.5, -190, 160, -190, 160)), nbaIn), null, 'half a point is not a drop');
+assert.equal(p, null, '4.7: patterns never pick on their own (the NBA has none left)');
+assert.equal(M.totalDrop(M.espnDkLines(espnOdds(-4.5, -4.5, 230, 228.5, -190, 160, -190, 160)), 1).side, 'under', 'the total-drop test itself still works');
 // NBA 4.0: the shooting-luck fade. Overlay's luck-free rating likes the home team 2 points more than its plain one.
 const nbaOv = (hl, hp, al, ap, n = 20) => ({ ...nbaIn, overlay: { home: { luck: hl, plain: hp, n }, away: { luck: al, plain: ap, n } } });
 const dkN = M.espnDkLines(espnOdds(3.5, 3.5, 228, 228, 140, -165, 140, -165));
