@@ -13,7 +13,7 @@
 
 /*__ASSETS__*/
 
-const VERSION = '4.6.0';
+const VERSION = '4.7.0';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const PROMPT_VERSION = 'p7';
 
@@ -97,6 +97,9 @@ async function route(request, env, ctx) {
     if (path === '/api/src/nflverse') return nflverseTeamStats(url, env);
     if (path === '/api/src/covers') return coversInjuries(url, env);
     if (path === '/api/src/wind') return windForecast(url, env);
+    if (path === '/api/src/cbbdata') return cbbdataData(url, env);
+    if (path === '/api/cbbdata/status') return cbbdataStatus(env);
+    if (path === '/api/cbbdata/connect' && method === 'POST') return cbbdataConnect(request, env);
     if (path === '/api/odds') return odds(url, env, ctx);
     if (path === '/api/analyze' && method === 'POST') return analyze(request, env, ctx);
     if (path.startsWith('/api/track/')) return track(request, url, env, ctx);
@@ -155,6 +158,7 @@ const teamrankingsBase = env => base(env, 'TEAMRANKINGS_BASE', 'https://www.team
 const nflverseBase = env => base(env, 'NFLVERSE_BASE', 'https://github.com/nflverse/nflverse-data/releases/download');
 const coversBase = env => base(env, 'COVERS_BASE', 'https://www.covers.com');
 const windBase = env => base(env, 'WIND_BASE', 'https://api.open-meteo.com');
+const cbbBase = env => base(env, 'CBBDATA_BASE', 'https://www.cbbdata.com');
 const oddsBase = env => base(env, 'ODDS_BASE', 'https://api.the-odds-api.com');
 const claudeBase = env => base(env, 'ANTHROPIC_BASE', 'https://api.anthropic.com');
 
@@ -320,6 +324,51 @@ function windForecast(url, env) {
   if (!Number.isFinite(t)) return json({ error: 'bad_request' }, 400);
   const end = new Date(t + 864e5).toISOString().slice(0, 10);
   return passthrough(`${windBase(env)}/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=wind_speed_10m,wind_gusts_10m&wind_speed_unit=mph&timezone=GMT&start_date=${date}&end_date=${end}`, 1800);
+}
+// 4.7: cbbdata (cbbdata.com), a free college basketball data service with Bart Torvik's ratings day
+// by day, for backtests. One free account; the API key it hands back is kept in KV (or set as the
+// CBBDATA_KEY secret) and never sent to the page. The password only passes through to cbbdata.
+const CBB_KEY = 'cfg:cbbdata-key';
+const CBB_PATHS = new Set(['torvik/ratings/archive', 'torvik/game/prediction', 'torvik/ratings']);
+async function cbbKey(env) { return env.CBBDATA_KEY || (env.CACHE ? await env.CACHE.get(CBB_KEY) : null); }
+async function cbbdataStatus(env) { return json({ connected: !!(await cbbKey(env)), kv: !!env.CACHE }); }
+async function cbbdataConnect(request, env) {
+  if (!env.CACHE) return json({ error: 'no_kv' }, 503);
+  let b = {};
+  try { b = await request.json(); } catch {}
+  const username = String(b.username || '').trim(), email = String(b.email || '').trim(), password = String(b.password || '');
+  if (!/^[\w.-]{3,40}$/.test(username) || password.length < 6 || password.length > 200 || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return json({ error: 'bad_request' }, 400);
+  const post = (p, body) => upstream(`${cbbBase(env)}/api/auth/${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 15000);
+  let created = false;
+  if (email) {
+    try {
+      const r = await post('register', { username, email, password, confirm_password: password });
+      created = r.status === 201;
+      if (r.status >= 500) return json({ error: 'upstream', status: r.status }, 502);
+    } catch { return json({ error: 'upstream_timeout' }, 504); }
+  }
+  let key = null;
+  try {
+    const r = await post('login', { username, password });
+    if (r.ok) { const j = await r.json(); const v = Array.isArray(j) ? j[0] : j && typeof j === 'object' ? Object.values(j)[0] : j; key = typeof v === 'string' ? v : null; }
+  } catch {}
+  if (!key || key.length < 8) return json({ error: created ? 'created_no_key' : 'login_failed' }, created ? 202 : 401);
+  await env.CACHE.put(CBB_KEY, key);
+  return json({ ok: true, created });
+}
+async function cbbdataData(url, env) {
+  const p = url.searchParams.get('path') || '';
+  if (!CBB_PATHS.has(p)) return json({ error: 'bad_request' }, 400);
+  const key = await cbbKey(env);
+  if (!key) return json({ error: 'not_connected' }, 409);
+  const q = new URLSearchParams();
+  for (const [k, v] of url.searchParams) if (k !== 'path' && k !== 'key' && /^[a-z_]{1,20}$/.test(k) && v.length <= 60) q.set(k, v);
+  q.set('key', key);
+  let r;
+  try { r = await upstream(`${cbbBase(env)}/api/${p}?${q}`, { headers: { accept: '*/*' } }, 45000); }
+  catch { return json({ error: 'upstream_timeout' }, 504); }
+  if (!r.ok) return json({ error: 'upstream', status: r.status }, 502);
+  return new Response(r.body, { headers: { 'content-type': r.headers.get('content-type') || 'application/octet-stream', 'cache-control': 'private, max-age=3600', ...SEC_HEADERS } });
 }
 // 4.3: T-Rank as it stood on a past date (Torvik's "time machine", one gzipped team_results file a
 // day), so backtests can use Torvik's ratings without hindsight. Past files never change.
