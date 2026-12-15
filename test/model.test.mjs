@@ -216,8 +216,8 @@ assert.ok(hh.edge < fh.edge, 'blending shrinks the edge');
 assert.equal(half.proj.trust, 0.3);
 ok('market blend');
 
-// --- college basketball 7.0: picks only from the tested model (Overlay's own ratings), all season.
-// An underdog 3-6 points off DraftKings is ★, 6+ is ★★; a favorite 3+ off is ★ and no more.
+// --- college basketball 7.1: picks only from the tested model (Overlay's own ratings), all season.
+// An underdog 6+ points off DraftKings is ★★ (3-6 off is no longer a pick); a favorite 3+ off is ★ and no more.
 // ovIn(m): Overlay ratings with the home team m points better (no home edge), so alone they give H by m.
 const ovIn = m => ({ R: { lgE: 100, lgT: 70, hca: 0 }, home: { o: 100 + m / 0.7, d: 100, t: 70 }, away: { o: 100, d: 100, t: 70 } });
 const withOv = (m, date) => M.projectGame({ league: 'ncaab', ratings, overlay: ovIn(m), market: blendMk, labels: { home: 'H', away: 'A' }, date });
@@ -228,11 +228,14 @@ assert.ok(b7 && b7.basis === 'number' && b7.side === 'home' && b7.line === -3.5 
 b7 = withOv(-3, '2027-01-20T00:00:00Z').best;
 assert.ok(b7 && b7.side === 'away' && b7.line === 3.5 && b7.tier.key === 'solid' && b7.why.dog === true && b7.why.gap === 6.5, 'A by 3 against A +3.5: the underdog 6.5 points off is ★★');
 assert.equal(withOv(2).best, null, 'under 3 points off: no pick');
+assert.equal(withOv(-1, '2027-01-20T00:00:00Z').best, null, '7.1: A by 1 against A +3.5, an underdog 4.5 points off, is no longer a pick');
+b7 = withOv(-2.7, '2027-01-20T00:00:00Z').best;
+assert.ok(b7 && b7.side === 'away' && b7.tier.key === 'solid' && b7.why.gap >= 6 && b7.why.gap < 6.5, 'just past 6 points off: the underdog at ★★');
 const blend7 = M.projectGame({ league: 'ncaab', ratings, overlay: ovIn(10), tr: { home: 4, away: 0 }, torvik: tvIn, labels: { home: 'H', away: 'A' } });
-const trM = blend7.proj.parts.find(x => x.key === 'tr').margin, tvM = blend7.proj.parts.find(x => x.key === 'torvik').margin;
-near(blend7.proj.margin, 0.8 * 10 + 0.1 * trM + 0.1 * tvM, 0.06, 'Overlay 80%, TeamRankings 10%, Torvik 10%');
-assert.deepEqual(blend7.proj.parts.map(x => x.key), ['tr', 'overlay', 'torvik']);
-ok('college basketball 7.0 rules');
+const trM = blend7.proj.parts.find(x => x.key === 'tr').margin;
+near(blend7.proj.margin, 0.8 * 10 + 0.2 * trM, 0.06, 'Overlay 80%, TeamRankings 20%');
+assert.deepEqual(blend7.proj.parts.map(x => x.key), ['tr', 'overlay'], '7.1: Torvik is out of the number');
+ok('college basketball 7.1 rules');
 
 // --- Pinnacle counts three times in the consensus
 const pin = { id: 'p', commence_time: '2026-11-08T18:00:00Z', home_team: 'Kansas City Chiefs', away_team: 'New York Jets', bookmakers: [
@@ -245,11 +248,16 @@ assert.equal(pm.total.line, 42.5);
 ok('sharp books weighted');
 
 // --- every sport has its own model, version and pick patterns
-for (const [k, v] of Object.entries({ ncaab: '7.0', nfl: '3.3', nba: '4.1', nhl: '4.0', ncaaf: '3.1' })) {
+// College basketball 7.1 blends two rating sources (Overlay's own, built from Torvik's game files, and
+// TeamRankings): Torvik's ratings added nothing in tests. Every other sport blends three or more.
+for (const [k, v] of Object.entries({ ncaab: '7.1', nfl: '3.3', nba: '4.1', nhl: '4.0', ncaaf: '3.1' })) {
   const S = M.sportModel(k);
-  assert.ok(S && S.version === v && S.sources.length >= 3 && S.edge && (S.edge.spread || S.edge.mlFav || S.edge.luckFade), `${k} model ${S && S.version}`);
+  assert.ok(S && S.version === v && S.sources.length >= (k === 'ncaab' ? 2 : 3) && S.edge && (S.edge.spread || S.edge.mlFav || S.edge.luckFade), `${k} model ${S && S.version}`);
   for (const A of S.angles) assert.ok(A.w > A.l && A.name && A.plain && A.since && ['strong', 'solid', 'lean'].includes(A.tier), `${k} ${A.key}`);
-  for (const r of S.edge.spread || []) for (const R of r.dog || r.fav ? [r.dog, r.fav].filter(Boolean) : [r]) assert.ok(R.lean > 0 && R.rec.lean[0] > R.rec.lean[1] && (R.solid == null || (R.solid > R.lean && R.rec.solid[0] > R.rec.solid[1])), `${k} spread rule`);
+  // Each side has a ★ cutoff, a ★★ cutoff or both (★★ above ★), each with a winning record.
+  for (const r of S.edge.spread || []) for (const R of r.dog || r.fav ? [r.dog, r.fav].filter(Boolean) : [r]) assert.ok((R.lean != null || R.solid != null)
+    && (R.lean == null || (R.lean > 0 && R.rec.lean[0] > R.rec.lean[1]))
+    && (R.solid == null || (R.solid > 0 && (R.lean == null || R.solid > R.lean) && R.rec.solid[0] > R.rec.solid[1])), `${k} spread rule`);
   assert.ok(!S.angles.some(A => A.key === 'favorite'), `${k}: no automatic favorite`);
 }
 assert.equal(piG.model.label, 'NFL model'); assert.equal(piG.best, null);
@@ -281,24 +289,25 @@ const cbbR = { home: { bpi: 14, bpiOff: 8, bpiDef: 6 }, away: { bpi: 2, bpiOff: 
 const pickOf = (league, dk, extra = {}) => M.projectGame({ league, labels, dk, ratings: cbbR, hoursToStart: 2, ...extra }).best;
 // BPI 10 vs 2 plus home court: H by 11.2. Against H −10.5 our number is 0.7 points the other way.
 const r = (h, a) => ({ ratings: { home: { bpi: h }, away: { bpi: a } } });
-// 7.0: Overlay's ratings (alone here, so our number is exactly m) against H −10.5, unchanged since it opened.
+// 7.1: Overlay's ratings (alone here, so our number is exactly m) against H −10.5, unchanged since it opened.
 const ov = m => ({ overlay: ovIn(m) });
-let p = pickOf('ncaab', dk1, ov(5));
+assert.equal(pickOf('ncaab', dk1, ov(5)), null, '7.1: the +10.5 underdog 5.5 points off is no longer a pick, and its pattern can’t make one');
+let p = pickOf('ncaab', dk1, ov(4));
 assert.ok(p && p.market === 'spread' && p.side === 'away' && p.line === 10.5 && p.price === -112, 'the +10.5 underdog');
-assert.equal(p.label, 'A +10.5'); assert.equal(p.basis, 'number'); assert.equal(p.mv, 'ncaab 7.0');
-assert.ok(p.angle && p.angle.key === 'mid-dog-quiet' && p.tier.key === 'solid' && p.why.gap === 5.5, '5.5 points off is ★; the quiet underdog pattern adds a star');
+assert.equal(p.label, 'A +10.5'); assert.equal(p.basis, 'number'); assert.equal(p.mv, 'ncaab 7.1');
+assert.ok(p.angle && p.angle.key === 'mid-dog-quiet' && p.tier.key === 'strong' && p.why.gap === 6.5, '6.5 points off is ★★; the quiet underdog pattern adds a star');
 assert.ok(p.p > 0.5 && p.edge > 0, 'a real edge');
 // Ten hours out, "unchanged since it opened" isn't checked yet (every line is still at its opener).
-p = pickOf('ncaab', dk1, { ...ov(5), hoursToStart: 10 });
-assert.ok(p && !p.angle && p.tier.key === 'lean', 'quiet patterns wait for the last 3 hours: ★');
+p = pickOf('ncaab', dk1, { ...ov(4), hoursToStart: 10 });
+assert.ok(p && !p.angle && p.tier.key === 'solid', 'quiet patterns wait for the last 3 hours: ★★');
 p = pickOf('ncaab', dk1, ov(3));
 assert.ok(p && p.tier.key === 'strong' && p.why.gap === 7.5, '6+ points off is ★★, plus the pattern: ★★★');
 assert.equal(pickOf('ncaab', dk1, ov(9)), null, '1.5 points off: no pick, and a pattern no longer picks alone');
 p = pickOf('ncaab', dk1, ov(15));
 assert.ok(p && p.side === 'home' && p.line === -10.5 && p.tier.key === 'lean' && !p.angle, 'H by 15 against H −10.5: the favorite at ★');
 assert.equal(pickOf('ncaab', dk1, ov(25)).tier.key, 'lean', 'favorites stay at ★');
-p = pickOf('ncaab', M.espnDkLines(espnOdds(-9.5, -10.5, 141.5, 141.5, -600, 425, -550, 400)), ov(5));
-assert.ok(p && p.angle.key === 'mid-dog' && p.tier.key === 'solid', 'line moved: the plain mid-size underdog pattern adds the star');
+p = pickOf('ncaab', M.espnDkLines(espnOdds(-9.5, -10.5, 141.5, 141.5, -600, 425, -550, 400)), ov(4));
+assert.ok(p && p.angle.key === 'mid-dog' && p.tier.key === 'strong', 'line moved: the plain mid-size underdog pattern adds the star');
 p = pickOf('ncaab', M.espnDkLines(espnOdds(-16.5, -16.5, 141.5, 141.5, -1500, 900, -1500, 900)), ov(10));
 assert.ok(p && p.side === 'away' && p.tier.key === 'solid' && !p.angle, 'a 16.5-point underdog 6.5 points off: ★★, no pattern');
 assert.equal(pickOf('ncaab', M.espnDkLines(espnOdds(-5.5, -5.5, 141.5, 141.5, -230, 190, -230, 190)), ov(6)), null, 'half a point off: no pick');

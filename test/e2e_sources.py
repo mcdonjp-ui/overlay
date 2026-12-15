@@ -15,7 +15,7 @@ def open_fold(pg, key):
 BASE = 'http://127.0.0.1:8787'
 notes, problems = [], []
 EXPECT = {
-    'NCAAB': ['TeamRankings', 'Overlay ratings', 'Bart Torvik'],  # 4.3: college basketball 7.0 is Overlay 80%, TeamRankings 10%, Torvik 10%
+    'NCAAB': ['TeamRankings', 'Overlay ratings'],  # 4.8: college basketball 7.1 is Overlay 80%, TeamRankings 20%
     'NFL': ['TeamRankings', 'Overlay ratings', 'ESPN FPI', 'nflverse EPA', 'DRatings', 'Season scoring'],
     'NBA': ['ESPN BPI', 'Team efficiency', 'TeamRankings', 'DRatings', 'Season scoring'],
     'NHL': ['Overlay ratings', 'MoneyPuck xG', 'Goals for and against', 'DRatings'],  # 4.6: NHL 4.0 is Overlay 80%
