@@ -13,7 +13,7 @@
 
 /*__ASSETS__*/
 
-const VERSION = '4.4.0';
+const VERSION = '4.5.0';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const PROMPT_VERSION = 'p7';
 
@@ -96,6 +96,7 @@ async function route(request, env, ctx) {
     if (path === '/api/src/teamrankings') return teamrankingsRatings(url, env);
     if (path === '/api/src/nflverse') return nflverseTeamStats(url, env);
     if (path === '/api/src/covers') return coversInjuries(url, env);
+    if (path === '/api/src/wind') return windForecast(url, env);
     if (path === '/api/odds') return odds(url, env, ctx);
     if (path === '/api/analyze' && method === 'POST') return analyze(request, env, ctx);
     if (path.startsWith('/api/track/')) return track(request, url, env, ctx);
@@ -153,6 +154,7 @@ const dratingsBase = env => base(env, 'DRATINGS_BASE', 'https://www.dratings.com
 const teamrankingsBase = env => base(env, 'TEAMRANKINGS_BASE', 'https://www.teamrankings.com');
 const nflverseBase = env => base(env, 'NFLVERSE_BASE', 'https://github.com/nflverse/nflverse-data/releases/download');
 const coversBase = env => base(env, 'COVERS_BASE', 'https://www.covers.com');
+const windBase = env => base(env, 'WIND_BASE', 'https://api.open-meteo.com');
 const oddsBase = env => base(env, 'ODDS_BASE', 'https://api.the-odds-api.com');
 const claudeBase = env => base(env, 'ANTHROPIC_BASE', 'https://api.anthropic.com');
 
@@ -307,6 +309,17 @@ function torvikRatings(url, env) {
   // kind=sked: every game of the season with T-Rank's pregame line and the final, for backtests.
   const file = url.searchParams.get('kind') === 'sked' ? 'super_sked' : 'team_results';
   return passthrough(`${torvikBase(env)}/${season}_${file}.json`, 21600, 'application/json; charset=utf-8', BROWSER_INIT);
+}
+// 4.5: the hourly wind forecast at an NFL stadium for a game's day and the next (UTC hours), from
+// Open-Meteo (free, no key, the source the wind rule was tested on). Forecasts update hourly.
+function windForecast(url, env) {
+  const lat = url.searchParams.get('lat') || '', lon = url.searchParams.get('lon') || '', date = url.searchParams.get('date') || '';
+  const coord = /^-?\d{1,3}(\.\d{1,4})?$/;
+  if (!coord.test(lat) || !coord.test(lon) || Math.abs(+lat) > 90 || Math.abs(+lon) > 180 || !/^20\d\d-\d\d-\d\d$/.test(date)) return json({ error: 'bad_request' }, 400);
+  const t = Date.parse(`${date}T00:00:00Z`);
+  if (!Number.isFinite(t)) return json({ error: 'bad_request' }, 400);
+  const end = new Date(t + 864e5).toISOString().slice(0, 10);
+  return passthrough(`${windBase(env)}/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=wind_speed_10m,wind_gusts_10m&wind_speed_unit=mph&timezone=GMT&start_date=${date}&end_date=${end}`, 1800);
 }
 // 4.3: T-Rank as it stood on a past date (Torvik's "time machine", one gzipped team_results file a
 // day), so backtests can use Torvik's ratings without hindsight. Past files never change.
