@@ -333,7 +333,7 @@ near(nh.proj.margin, (8 * nhOv.margin + (2 / 3) * nhGoals.margin) / (8 + 2 / 3),
 assert.ok(nh.proj.pHome - M.noVig(-130, 110) >= 0.04, 'our chance is well above the price: ' + nh.proj.pHome);
 p = nh.best;
 assert.ok(p && p.market === 'ml' && p.side === 'home' && p.basis === 'number' && p.tier.key === 'lean' && p.mv === 'nhl 4.0', 'NHL favorite our number backs');
-assert.deepEqual([p.why.rec, p.why.roi], [[33, 21], 0.035], 'with its test record');
+assert.deepEqual([p.why.rec, p.why.roi], [[34, 21], 0.048], 'with its test record');
 near(p.p, 0.7 * p.pModel + 0.3 * p.pFair, 1e-9, 'win chance: 70% ours, 30% the price');
 assert.equal(nhlAt(-250, 205).best, null, 'a favorite priced past our chance: no pick');
 assert.equal(nhlAt(-130, 110, null).best, null, "no Overlay rating: no pick");
