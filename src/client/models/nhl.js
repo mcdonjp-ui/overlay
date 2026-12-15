@@ -5,8 +5,8 @@
 // game projection (which accounts for the expected goalies). The totals come from those three.
 // Injuries to top scorers move the numbers; DRatings already has its own lineup.
 // Picks: a moneyline favorite (−120 to −300) when our win chance is at least 4 points higher than
-// DraftKings' (without its margin), ★ at most. With our rating that won 33 of 54 at DraftKings'
-// opening prices (about $3.50 profit per $100; 36-19 at the closing prices) from late November
+// DraftKings' (without its margin), ★ at most. With our rating that won 34 of 55 at DraftKings'
+// opening prices (about $4.80 profit per $100; 38-19 at the closing prices) from late November
 // 2025 to mid-December 2026; with plain goals instead of the luck-free rating it lost (research/
 // bt_nhl.js). Nothing else beat the NHL line: not the gap to the line, the luck fade alone, the
 // puck line, the totals, or rest.
@@ -24,7 +24,7 @@ registerModel({
   league: 'nhl', version: '4.0', label: 'NHL model',
   sources: ['Overlay ratings', 'MoneyPuck xG', 'Goals for and against', 'DRatings'],
   edge: {
-    mlFav: { lo: -300, hi: -120, lean: 0.04, solid: null, rec: [33, 21], roi: 0.035, about: '' },
+    mlFav: { lo: -300, hi: -120, lean: 0.04, solid: null, rec: [34, 21], roi: 0.048, about: '' },
   },
   angles: [],
   project(I, { L, hfa, injH, injA }) {
