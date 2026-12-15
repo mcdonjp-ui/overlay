@@ -563,9 +563,62 @@ async function loadOverlayNba(season, fresh) {
   for (const g of games) for (const t of [g.h, g.a]) n.set(t, (n.get(t) || 0) + 1);
   return { plain: solveNba(games, { prior }), luck: solveNba(games, { prior }, nbaLuckPoints(games)), n, games: games.length, at: Date.now() };
 }
+// 4.6: Overlay's own NHL rating (ratings.js, solveNhl): every final this season from ESPN, with each
+// goalie's saves and save percentage (so the shots on goal both ways), from half of last season's
+// rating (NHL_PRIOR), with hot and cold shooting and goaltending taken out. Finished days are kept.
+async function loadOverlayNhl(season, fresh) {
+  const key = `ov:ovnhl:${season}`;
+  const c = LS.get(key);
+  const store = c && c.v === 1 && c.days ? c : { v: 1, days: {} };
+  const etDay = ms => new Date(ms - 5 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const today = etDay(Date.now()), want = [];
+  for (let t = Date.parse(`${season - 1}-10-01T12:00:00Z`); etDay(t) <= today; t += 864e5) want.push(etDay(t));
+  const finals = evs => {
+    const out = [];
+    for (const e of evs || []) {
+      if (((e.season || {}).type) === 1) continue; // preseason
+      const comp = (e.competitions || [])[0] || {}, st = ((e.status || comp.status || {}).type || {});
+      if (!st.completed) continue;
+      const cs = comp.competitors || [], h = cs.find(x => x.homeAway === 'home'), a = cs.find(x => x.homeAway === 'away');
+      if (!h || !a || !h.team || !a.team) continue;
+      const hs = Number(h.score), as = Number(a.score);
+      if (!Number.isFinite(hs) || !Number.isFinite(as)) continue;
+      // a goalie's shots faced and goals allowed, from his saves and save percentage
+      const gk = x => { const m = new Map((x.statistics || []).map(t => [t.name, Number(t.displayValue)])); const sv = m.get('saves'), p = m.get('savePct'); if (!Number.isFinite(sv) || !(p > 0)) return [null, null]; const sa = Math.round(sv / p); return [sa, Math.max(0, sa - sv)]; };
+      const so = /SO/.test(`${st.detail || ''} ${st.altDetail || ''}`) ? 1 : 0;
+      out.push([String(h.team.id), String(a.team.id), hs, as, comp.neutralSite ? 1 : 0, so, ...gk(a), ...gk(h)]);
+    }
+    return out;
+  };
+  await pool(want.filter(d => d === today || !store.days[d]), 6, async d => {
+    try {
+      const evs = ((await getJSON(`/api/espn/scoreboard?league=nhl&date=${d}`, d === today ? { fresh } : {})).data || {}).events || [];
+      const res = finals(evs);
+      if (d === today) store.today = { d, res };
+      else if (evs.every(e => ((e.status || {}).type || {}).completed)) store.days[d] = res;
+    } catch {}
+  });
+  LS.set(key, store);
+  const games = [];
+  const add = (d, r) => {
+    const [h, a, hs, as, n, so, sh, gh, sa, ga] = r;
+    games.push({ date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`, h, a, hs, as, neutral: !!n, so: !!so, sh, gh, sa, ga });
+  };
+  for (const [d, list] of Object.entries(store.days)) for (const r of list) add(d, r);
+  if (store.today && store.today.d === today) for (const r of store.today.res) add(today, r);
+  const prior = NHL_PRIOR.season === season - 1 ? new Map(Object.entries(NHL_PRIOR.teams)) : null;
+  if (!games.length && !prior) throw new Error('no NHL results yet');
+  const n = new Map();
+  for (const g of games) for (const t of [g.h, g.a]) n.set(t, (n.get(t) || 0) + 1);
+  return { r: solveNhl(games, { prior }, nhlLuckGoals(games)), n, games: games.length, at: Date.now() };
+}
 function overlayFor(raw, g) {
   const O = raw.ovr;
   if (!O) return null;
+  if (g.league === 'nhl') {
+    const h = O.r && O.r.get(String(g.home.id)), a = O.r && O.r.get(String(g.away.id));
+    return Number.isFinite(h) && Number.isFinite(a) ? { home: h, away: a } : null;
+  }
   if (g.league === 'nba') {
     const side = t => { const id = String(t.id); return O.luck && O.luck.has(id) ? { luck: O.luck.get(id), plain: O.plain.get(id), n: O.n.get(id) || 0 } : null; };
     const h = side(g.home), a = side(g.away);
@@ -1144,6 +1197,7 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
       jobs.prev = settle(getJSON(`/api/espn/standings?league=${lk}&season=${prev}`));
       if (L.pi) jobs.pi = settle(loadPowerIndex(lk, lk === 'nfl' ? footballSeason(today) : endYearSeason(today), fresh));
       if (lk === 'nhl') jobs.mp = settle(loadMoneyPuck(endYearSeason(today) - 1, fresh));
+      if (lk === 'nhl') jobs.ovr = settle(soft(loadOverlayNhl(endYearSeason(today), fresh), 15000));
       if (lk === 'nfl') jobs.epa = settle(loadNflverse(footballSeason(today), fresh));
       if (lk === 'nfl') jobs.ovr = settle(soft(loadOverlayNfl(footballSeason(today), fresh), 12000));
       if (lk === 'nfl') jobs.wind = settle(soft(jobs.sb.then(sb => loadWind(sb, fresh)), 9000));
@@ -1467,7 +1521,8 @@ function whyText(g, b) {
     out.push(`Wind: about ${w.mph} mph is forecast at kickoff. Wind cuts scoring more than DraftKings' total of ${w.line} allows for, so we take the under, whatever our number says.`);
     if (w.rec) out.push(`Unders with ${w.cut}+ mph in the forecast won ${w.rec[0]} of ${w.rec[0] + w.rec[1]} (${recP(w.rec)}%) in testing${w.about ? `, ${w.about}` : ''}.`);
   } else if (b.basis === 'number' && w && w.kind === 'ml') {
-    out.push(`We give ${A} ${w.our}% to win; DraftKings' price says ${w.line}%. A newer kind of pick, so 1 star at most until it has a record.`);
+    out.push(`We give ${A} ${w.our}% to win; DraftKings' price says ${w.line}%.`);
+    out.push(w.rec ? `Favorites picked this way won ${w.rec[0]} of ${w.rec[0] + w.rec[1]} (${recP(w.rec)}%) in testing${Number.isFinite(w.roi) ? `, about ${fmtUsd(w.roi * 100)} profit per $100` : ''}. A short record, so 1 star.` : 'A newer kind of pick, so 1 star at most until it has a record.');
   }
   if (b.angle) {
     const a = b.angle, rec = `${a.w} of ${a.w + a.l} times (${recPct(a)}%) since ${a.since}`;
@@ -1489,7 +1544,7 @@ function reasonForPreview(g, b) {
   }
   if (b.basis === 'number' && w && w.kind === 'luck') return `Without the hot and cold shooting in both teams' games this season, Overlay likes ${A.name} by ${fmtNum(w.gap)} more points than their results say${w.rec ? `; picks like this came true ${w.rec[0]} of ${w.rec[0] + w.rec[1]} times (${recP(w.rec)}%) in testing` : ''}.`;
   if (b.basis === 'number' && w && w.kind === 'wind') return `About ${w.mph} mph of wind is forecast at kickoff, and wind cuts scoring more than most people expect: games with ${w.cut}+ mph in the forecast finished below the expected total ${w.rec[0]} of ${w.rec[0] + w.rec[1]} times (${recP(w.rec)}%) in testing.`;
-  if (b.basis === 'number' && w && w.kind === 'ml') return `Overlay gives ${A.name} a ${w.our}% chance to win; most people expect about ${w.line}%. A new kind of pick with no record yet.`;
+  if (b.basis === 'number' && w && w.kind === 'ml') return `Overlay gives ${A.name} a ${w.our}% chance to win; most people expect about ${w.line}%.${w.rec ? ` Favorites picked this way came through ${w.rec[0]} of ${w.rec[0] + w.rec[1]} times (${recP(w.rec)}%) in testing.` : ' A new kind of pick with no record yet.'}`;
   if (b.angle) return `${b.angle.plain} ${b.angle.w} of ${b.angle.w + b.angle.l} times (${recPct(b.angle)}%) since ${b.angle.since}.`;
   return "Overlay's pick, made earlier from its projection.";
 }
@@ -1739,7 +1794,7 @@ function reasonText(g, noRec) { // noRec: the row already shows the test record 
   if (b.basis === 'number' && w && w.kind === 'spread') return `Our number is ${fmtNum(w.gap)} ${u} off the line${w.rec && !noRec ? ` · won <b>${recP(w.rec)}%</b> in testing` : ''}${b.angle ? ' · fits a pattern' : ''}`;
   if (b.basis === 'number' && w && w.kind === 'luck') return `Shooting luck ${fmtNum(w.gap)} pts${w.rec && !noRec ? ` · won <b>${recP(w.rec)}%</b> in testing` : ''}`;
   if (b.basis === 'number' && w && w.kind === 'wind') return `Wind ${w.mph} mph at kickoff${w.rec && !noRec ? ` · won <b>${recP(w.rec)}%</b> in testing` : ''}`;
-  if (b.basis === 'number' && w && w.kind === 'ml') return `We say ${w.our}% to win, DraftKings ${w.line}%`;
+  if (b.basis === 'number' && w && w.kind === 'ml') return `We say ${w.our}% to win, DraftKings ${w.line}%${w.rec && !noRec ? ` · won <b>${recP(w.rec)}%</b> in testing` : ''}`;
   if (b.angle) return `${esc(b.angle.name)} · <b>${b.angle.w}–${b.angle.l}</b> since ${esc(b.angle.since)}`;
   if (b.basis === 'locked') return lockedReason(b.whyText) || 'Locked earlier · open it for why';
   return '';
@@ -1749,6 +1804,8 @@ function lockedReason(t) {
   t = String(t || '');
   const lk = t.match(/^Shooting luck: .*? by ([\d.]+) more points/);
   if (lk) { const rr = t.match(/\((\d+)%\)/); return `Shooting luck ${lk[1]} pts${rr ? ` · won <b>${rr[1]}%</b> in testing` : ''}`; }
+  const mlw = t.match(/^We give \S+ (\d+)% to win; DraftKings' price says (\d+)%/);
+  if (mlw) { const rr = t.match(/\((\d+)%\)/); return `We said ${mlw[1]}% to win, DraftKings ${mlw[2]}%${rr ? ` · won <b>${rr[1]}%</b> in testing` : ''}`; }
   const wd = t.match(/^Wind: about (\d+) mph/);
   if (wd) { const rr = t.match(/\((\d+)%\)/); return `Wind ${wd[1]} mph at kickoff${rr ? ` · won <b>${rr[1]}%</b> in testing` : ''}`; }
   const gap = t.match(/([\d.]+) (points|goals) apart/), rec = t.match(/\((\d+)%\)/);
@@ -3145,7 +3202,7 @@ function howPicks() {
     }
     let cells = '<td colspan="2" class="muted">Patterns only</td>';
     if (r) cells = cell(r.lean, u, r.rec.lean) + (r.solid != null ? cell(r.solid, u, r.rec.solid) : '<td class="muted">–</td>');
-    else if (E.mlFav) cells = `<td colspan="2">The favorite to win, when our win chance is ${Math.round(E.mlFav.lean * 100)}+ points higher than DraftKings’ odds give it (like 64% vs 60%)<small>new, no test record yet</small></td>`;
+    else if (E.mlFav) cells = `<td colspan="2">The favorite to win, when our win chance is ${Math.round(E.mlFav.lean * 100)}+ points higher than DraftKings’ odds give it (like 64% vs 60%)<small>${E.mlFav.rec ? `won ${recP(E.mlFav.rec)}% of ${E.mlFav.rec[0] + E.mlFav.rec[1]}${Number.isFinite(E.mlFav.roi) ? `, about ${fmtUsd(E.mlFav.roi * 100)} profit per $100` : ''}` : 'new, no test record yet'}</small></td>`;
     return `<tr><th scope="row">${esc(nameOf(sm))}</th>${cells}</tr>${wind}`;
   }).join('');
   const plus = '<span class="how-lv"><span class="tier tier-lean stars" role="img" aria-label="adds a star" title="adds a star">+★</span></span>';
@@ -3169,8 +3226,8 @@ function howPicks() {
       <li><b>The NBA is the sharpest.</b> No plain gap between our number and DraftKings’ held up there, so NBA picks come only from shooting luck, which beat even DraftKings’ final lines in tests.</li>
       <li><b>Wind beats the NFL total.</b> In 21 seasons of games, no team rating beat the NFL’s final spreads. Wind did beat the final totals: unders won when 9+ mph was in the forecast. So in the NFL, wind comes first.</li>
       <li><b>Some are harder to call.</b> College football has huge mismatches and our number misses by more, so it needs ${bar('ncaaf')}.</li>
-      <li><b>More stars need proof.</b> A sport only gets ★★ when its tests show bigger gaps winning more often. The NBA’s shooting-luck picks didn’t win more at bigger gaps, and hockey’s rule is new with no record yet, so both stay at ★ for now.</li>
-      <li><b>Hockey is its own thing.</b> Nothing beat the hockey spread in two seasons of tests, so hockey only bets favorites to win outright.</li>
+      <li><b>More stars need proof.</b> A sport only gets ★★ when its tests show bigger gaps winning more often. The NBA’s shooting-luck picks didn’t win more at bigger gaps, and hockey’s rule has a short record, so both stay at ★ for now.</li>
+      <li><b>Hockey is its own thing.</b> Nothing beat the puck line or the totals, so hockey only bets favorites to win outright, when our own rating likes them more than DraftKings does. That rating takes hot and cold shooting and goaltending out of each team’s games.</li>
     </ul>
     <h4 class="how-h">Patterns</h4>
     <p>Betting spots with a long winning record at DraftKings. If one agrees with a pick, the pick gets an extra star.${boost.length ? ` In ${esc(andList(boost.map(inName)))}, that’s all a pattern does.` : ''}${alone.length ? ` In ${esc(andList(alone.map(inName)))}, a pattern can also pick by itself when our number agrees or is close (one star less if it’s only close).` : ''}</p>

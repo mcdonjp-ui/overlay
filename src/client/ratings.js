@@ -227,3 +227,39 @@ export function solveNba(games, opt = {}, pts = g => [g.hs, g.as]) {
   }
   return r;
 }
+
+// ---------------------------------------------------------------- NHL (4.6)
+// Overlay's own NHL rating (research/bt_nhl.js): each team's goal margins this season, adjusted for
+// the opponent and home ice, recent games counting more, from half of last season's rating, with
+// hockey's luck taken out: every goal against the shots that made it, at the shooter's rate plus the
+// other goalie's goals-allowed rate less the league's, both pulled hard toward the league's (3,000
+// shots of average each). A shootout counts as a tie.
+export const NHL_RATE = { hca: 0.1, k: 8, tau: 45, floor: 0.3, luck: { a: 1, ksh: 3000, ksv: 3000 } };
+// games: [{date 'YYYY-MM-DD', h, a, hs, as, neutral, so, sh, gh, sa, ga}] (team ids): sh / sa the home
+// and away shots on goal (the other goalie's shots faced), gh / ga the goals past those goalies (no
+// empty-net or shootout goals).
+export function nhlLuckGoals(games, v = NHL_RATE.luck) {
+  const plain = g => (g.so ? [Math.min(g.hs, g.as), Math.min(g.hs, g.as)] : [g.hs, g.as]);
+  const has = g => [g.sh, g.gh, g.sa, g.ga].every(Number.isFinite);
+  const T = new Map();
+  let lg = 0, ls = 0;
+  const add = (t, gf, sf, gaa, saa) => {
+    let s = T.get(t); if (!s) T.set(t, s = { gf: 0, sf: 0, ga: 0, sa: 0 });
+    s.gf += gf; s.sf += sf; s.ga += gaa; s.sa += saa;
+  };
+  for (const g of games) if (has(g)) { add(g.h, g.gh, g.sh, g.ga, g.sa); add(g.a, g.ga, g.sa, g.gh, g.sh); lg += g.gh + g.ga; ls += g.sh + g.sa; }
+  if (!(ls > 0)) return plain;
+  const L = lg / ls, none = { gf: 0, sf: 0, ga: 0, sa: 0 };
+  const xsh = t => { const s = T.get(t) || none; return (s.gf + v.ksh * L) / (s.sf + v.ksh); };
+  const xga = t => { const s = T.get(t) || none; return (s.ga + v.ksv * L) / (s.sa + v.ksv); };
+  const x = (shooter, goalie) => Math.max(0.02, xsh(shooter) + xga(goalie) - L);
+  return g => {
+    const [ph, pa] = plain(g);
+    if (!has(g)) return [ph, pa];
+    return [ph - v.a * (g.gh - g.sh * x(g.h, g.a)), pa - v.a * (g.ga - g.sa * x(g.a, g.h))];
+  };
+}
+// Returns Map team id -> goals a game better than an average team on neutral ice. opt as solveNba's.
+export function solveNhl(games, opt = {}, pts = nhlLuckGoals(games)) {
+  return solveNba(games, { ...NHL_RATE, ...opt }, pts);
+}

@@ -740,7 +740,7 @@ export function pickFor(S, input, P) {
       const key = E.mlFav.solid != null && gap >= E.mlFav.solid ? 'solid' : gap >= E.mlFav.lean ? 'lean' : null;
       const tr = Number.isFinite(P.trust) ? clamp(P.trust, 0, 1) : 1;
       if (key) best = makePick(S, labels, { market: 'ml', side, line: null, price, p: tr * pm + (1 - tr) * fair, pModel: pm, pFair: fair, tier: key, basis: 'number',
-        why: { kind: 'ml', our: Math.round(pm * 100), line: Math.round(fair * 100), gap: Math.round(gap * 100), cut: Math.round(100 * (key === 'solid' ? E.mlFav.solid : E.mlFav.lean)), rec: null, about: E.mlFav.about || '' } });
+        why: { kind: 'ml', our: Math.round(pm * 100), line: Math.round(fair * 100), gap: Math.round(gap * 100), cut: Math.round(100 * (key === 'solid' ? E.mlFav.solid : E.mlFav.lean)), rec: E.mlFav.rec || null, roi: E.mlFav.roi ?? null, about: E.mlFav.about || '' } });
     }
   }
   // 1c. the shooting-luck fade (sports with edge.luckFade)
