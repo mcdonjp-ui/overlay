@@ -1,4 +1,4 @@
-# Overlay — source (v4.5.0)
+# Overlay — source (v4.6.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -134,5 +134,15 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   with the same-day forecast (2022-26; research/bt_nfl_wind.mjs), and 686-558 (55%) since 2006 on the wind measured at
   kickoff (strongest at 10-16 mph). Open-Meteo's free tier is for non-commercial use: a paid site
   needs their paid plan or the National Weather Service's free API instead.
+- NHL 4.0 (4.6.0): Overlay's own NHL rating (ratings.js, solveNhl: every team's goal margins this
+  season, opponent- and home-adjusted with 0.1 goals of home ice, recent games counting more, from
+  half of last season's rating, a shootout counted as a tie) with hockey's luck out: each goal
+  against the shots that made it (ESPN's goalie saves and save %), at the shooter's rate plus the
+  other goalie's goals-allowed rate less the league's, both pulled toward the league's by 3,000
+  shots. It carries 80% of the number; MoneyPuck xG, goals for and against and DRatings share 20%
+  and give the total. Daily ESPN scoreboards are kept per day in the browser (ov:ovnhl). The pick is
+  still a moneyline favorite (-120 to -300) our win chance beats by 4+ points, ★ only, and only with
+  Overlay's rating in: 33-21 at DraftKings' opening prices (+3.5%), 36-19 at the closing ones, Nov
+  2025 to Dec 2026 (research/bt_nhl.js). A short record: nothing else beat the NHL line.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
