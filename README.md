@@ -1,4 +1,4 @@
-# Overlay — source (v4.4.0)
+# Overlay — source (v4.5.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -122,6 +122,17 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   drop still picks on its own. Daily ESPN scoreboards are kept per day in the browser (ov:ovnba).
 - NFL research (research/bt_nfl.js): points, EPA per play and turnover-luck ratings are all about even
   against DraftKings' closing line; their big wins against ESPN's "opening" line come from openers
-  posted a week early (lines moved 3.3 points on average in 2026). No change to the NFL model.
+  posted long before the game (in 2026 the gap to the close grows week by week, 1.1 points in week 1
+  to over 4 by week 11: summer lines). A 21-season test (research/bt_nfl_hist.mjs, nflverse closing
+  lines 2006-26, 4,400 games) found no team rating that beats the closing spread (48-49% for points,
+  EPA, and points with fumble, interception, kicking and return-score luck taken out).
+- NFL 3.3 (4.5.0): wind first. For an open-air stadium (app.js NFL_OPEN_AIR; domes, retractable roofs
+  and neutral sites are skipped) with 9+ mph forecast at kickoff (Open-Meteo through
+  /api/src/wind, the average of the game's first four hours) and the game within 30 hours, the
+  under at DraftKings' total is a ★ pick, whatever our number says, ahead of the spread rule. Unders
+  that windy won 98-71 against the closing total with the day-before forecast (2024-26), 137-92
+  with the same-day forecast (2022-26; research/bt_nfl_wind.mjs), and 686-558 (55%) since 2006 on the wind measured at
+  kickoff (strongest at 10-16 mph). Open-Meteo's free tier is for non-commercial use: a paid site
+  needs their paid plan or the National Weather Service's free API instead.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
