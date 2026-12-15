@@ -11,9 +11,10 @@
 //     strongest November to January, about even from February. Bigger gaps did no better.
 //   - Our number against the spread never held up in the NBA (about even at every gap in 2025-26,
 //     for our rating and TeamRankings alike), so 3.1's 5+ point rule is gone.
-//   - The under after the total drops from where it opened, a market pattern that held up over two
-//     seasons, can still pick on its own.
-import { registerModel, totalDrop } from '../model.js';
+//   - 4.1 (Dec 2026): no patterns. Patterns now only add a star to a pick our numbers make, and
+//     the NBA's only one (the under after a total drops from where it opened, 210-179) bets totals,
+//     which our NBA picks never do, so it's gone.
+import { registerModel } from '../model.js';
 
 // Overlay's final 2025-26 ratings, halved (points better than an average team on a neutral floor,
 // ESPN team ids): the start of 2026-27. Next season starts from season scoring until this is refreshed.
@@ -22,17 +23,12 @@ export const NBA_PRIOR = { season: 2026, teams: {
   16: 1.4, 17: -5, 18: 3, 19: 0.3, 20: -0.3, 21: 0.7, 22: -0.3, 23: -4.9, 24: 3.9, 25: 5.4, 26: -4.2, 27: -5.9, 28: 1.3, 29: -3, 30: 2.1 } };
 
 registerModel({
-  league: 'nba', version: '4.0', label: 'NBA model',
+  league: 'nba', version: '4.1', label: 'NBA model',
   sources: ['Overlay ratings', 'ESPN BPI', 'Team efficiency', 'TeamRankings', 'DRatings', 'Season scoring'],
   edge: {
     luckFade: { min: 1.5, games: 10, rec: [268, 212], about: 'strongest November to January' },
   },
-  angles: [
-    { key: 'total-drop', tier: 'lean', w: 210, l: 179, roi: 0.031, since: 'Dec 2025',
-      name: 'Under, after the total dropped a point or more from its opening number',
-      plain: 'games whose expected combined score dropped by at least a point before tipoff finished under it',
-      test: dk => totalDrop(dk, 1) },
-  ],
+  angles: [],
   project(I, { L, hfa, injH, injA }) {
     const parts = [], inj = injH - injA;
     const bh = I.pi?.home?.bpi, ba = I.pi?.away?.bpi;

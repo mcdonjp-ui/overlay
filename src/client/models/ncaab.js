@@ -24,7 +24,6 @@ registerModel({
         fav: { lean: 3, solid: null, rec: { lean: [52, 51] } }, about: '' },
     ],
   },
-  patternsBoostOnly: true,
   // Patterns add a star to a pick from our number on the same side. Records at DraftKings' closing
   // numbers; roi: return per unit at those prices. late: checked only in the last 3 hours before
   // tip-off ("unchanged since it opened" means little before that).
