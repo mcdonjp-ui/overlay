@@ -142,7 +142,7 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   shots. It carries 80% of the number; MoneyPuck xG, goals for and against and DRatings share 20%
   and give the total. Daily ESPN scoreboards are kept per day in the browser (ov:ovnhl). The pick is
   still a moneyline favorite (-120 to -300) our win chance beats by 4+ points, ★ only, and only with
-  Overlay's rating in: 33-21 at DraftKings' opening prices (+3.5%), 36-19 at the closing ones, Nov
+  Overlay's rating in: 34-21 at DraftKings' opening prices (+4.8%), 38-19 at the closing ones, Nov
   2025 to Dec 2026 (research/bt_nhl.js). A short record: nothing else beat the NHL line.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
