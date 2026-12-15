@@ -2540,9 +2540,12 @@ function gameRow(g, grouped) {
   if (pre) {
     const tk = tierKey(b);
     const lined = !!(g.dk || g.market);
+    // 4.5: an open-air NFL game too far out for the wind rule can still get a wind pick later.
+    const WU = ((sportModel(g.league) || {}).edge || {}).windUnder;
+    const windLater = !!(WU && NFL_OPEN_AIR[g.home.abbr] && !g.neutral && g.indoor !== true && Date.parse(g.date) - Date.now() > WU.hours * 3600e3);
     cf = `${dial(b ? b.conf : null, tk, 46)}${b ? tierBadge(tk, b.tier.label) : `<span class="tier tier-none">${g.model ? (lined ? 'No pick' : 'No line') : 'No data'}</span>`}`;
     gp = b ? `<div class="pk-l">${esc(b.label)}<span class="pr">${esc(fmtPrice(b.price))}</span></div>${trkTag(g)}<div class="why">${reasonText(g)}</div>`
-      : `<div class="nopick">${g.model ? (lined ? 'No pick: our numbers are close to the line.' : 'No betting line posted yet.') : g.noModel === 'no-ratings' ? 'Not enough rating data for this matchup.' : 'Projection unavailable.'}</div>${trkTag(g)}`;
+      : `<div class="nopick">${g.model ? (lined ? (windLater ? 'No pick yet: our numbers are close to the line. We check the wind the day before.' : 'No pick: our numbers are close to the line.') : 'No betting line posted yet.') : g.noModel === 'no-ratings' ? 'Not enough rating data for this matchup.' : 'Projection unavailable.'}</div>${trkTag(g)}`;
   } else {
     const sb = g.snap && g.snap.best, gr = gradeOf(g);
     cf = sb ? `${dial(sb.conf, tierKey(sb), 46)}<span class="tier tier-plain">Pregame</span>` : '';
