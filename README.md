@@ -1,4 +1,4 @@
-# Overlay — source (v4.6.0)
+# Overlay — source (v4.7.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -71,7 +71,7 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   3+ points is ★ and 6+ ★★, a favorite 3+ is ★, all season; NFL 2.5+; NCAAF 5+; the NBA only bets
   shooting luck, below), or, outside
   college basketball, a market pattern with a long record. A pattern that backs a number pick adds a
-  star. NHL picks a moneyline favorite only when our win chance
+  star (4.7.0: patterns never pick alone). NHL picks a moneyline favorite only when our win chance
   beats DraftKings' by 4+ points. A moneyline is never ★★★.
 - Injuries (4.1.0), every sport: ESPN's reports for the NFL, NBA and NHL, Covers' for college. Each
   injured player costs his team what he adds over a replacement player, scaled by the share of the
@@ -144,5 +144,12 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   still a moneyline favorite (-120 to -300) our win chance beats by 4+ points, ★ only, and only with
   Overlay's rating in: 34-21 at DraftKings' opening prices (+4.8%), 38-19 at the closing ones, Nov
   2025 to Dec 2026 (research/bt_nhl.js). A short record: nothing else beat the NHL line.
+- 4.7.0: patterns only add a star, in every sport (college basketball 7.0 started it); none picks
+  on its own. NBA 4.1 drops its only pattern (the under after a total drop, 210-179), since NBA
+  picks are spreads and it had nothing to add a star to. cbbdata (cbbdata.com, free): Settings →
+  College basketball data connects an account once (the password goes through the worker to
+  cbbdata; the key it returns stays in KV as cfg:cbbdata-key, or set the CBBDATA_KEY secret), and
+  /api/src/cbbdata passes Bart Torvik's day-by-day ratings archive through for backtests
+  (test/cbbdata_api.mjs, test/e2e_cbbdata.py).
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
