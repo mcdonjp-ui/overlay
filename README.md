@@ -1,4 +1,4 @@
-# Overlay — source (v4.7.0)
+# Overlay — source (v4.8.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -66,9 +66,9 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
 ## How picks work (4.0.0)
 
 - Each sport blends its sources, weighted by how well they predicted past games. College basketball
-  (7.0) is 80% Overlay's own ratings, 10% TeamRankings and 10% Torvik; the NFL's Overlay ratings carry 35%.
+  (7.1) is 80% Overlay's own ratings and 20% TeamRankings; the NFL's Overlay ratings carry 35%.
 - A pick needs our number to sit far enough from DraftKings' spread (college basketball: an underdog
-  3+ points is ★ and 6+ ★★, a favorite 3+ is ★, all season; NFL 2.5+; NCAAF 5+; the NBA only bets
+  6+ points is ★★, a favorite 3+ is ★, all season; NFL 2.5+; NCAAF 5+; the NBA only bets
   shooting luck, below), or, outside
   college basketball, a market pattern with a long record. A pattern that backs a number pick adds a
   star (4.7.0: patterns never pick alone). NHL picks a moneyline favorite only when our win chance
@@ -151,5 +151,13 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   cbbdata; the key it returns stays in KV as cfg:cbbdata-key, or set the CBBDATA_KEY secret), and
   /api/src/cbbdata passes Bart Torvik's day-by-day ratings archive through for backtests
   (test/cbbdata_api.mjs, test/e2e_cbbdata.py).
+- 4.8.0: college basketball 7.1. Tested on two seasons 7.0 was never tuned on (2023-24 at
+  DraftKings' lines, 2024-25 at ESPN BET's, from ESPN's odds archive; research/bt_ncaab_old.js):
+  underdogs 3-6 points off went 398-398 at the opening line (52.7% over four seasons), so they no
+  longer pick; underdogs 6+ won 132-68 (299-176 over four seasons) and stay ★★; favorites 3+ won
+  82-67 (125-102) and stay ★. Torvik's day-by-day T-Rank (cbbdata, which has nothing after 2024-25)
+  was less accurate than TeamRankings and added nothing to the picks, so TeamRankings takes the
+  whole 20%; KenPom is the same kind of rating, so not worth buying. College basketball totals
+  (Overlay's own) were 50% against the closing totals in every season: no totals picks.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
