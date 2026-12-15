@@ -245,7 +245,7 @@ assert.equal(pm.total.line, 42.5);
 ok('sharp books weighted');
 
 // --- every sport has its own model, version and pick patterns
-for (const [k, v] of Object.entries({ ncaab: '7.0', nfl: '3.3', nba: '4.0', nhl: '3.1', ncaaf: '3.1' })) {
+for (const [k, v] of Object.entries({ ncaab: '7.0', nfl: '3.3', nba: '4.0', nhl: '4.0', ncaaf: '3.1' })) {
   const S = M.sportModel(k);
   assert.ok(S && S.version === v && S.sources.length >= 3 && S.edge && (S.edge.spread || S.edge.mlFav || S.edge.luckFade), `${k} model ${S && S.version}`);
   for (const A of S.angles) assert.ok(A.w > A.l && A.name && A.plain && A.since && ['strong', 'solid', 'lean'].includes(A.tier), `${k} ${A.key}`);
@@ -324,13 +324,19 @@ near(ovPart.margin, 3 + M.LEAGUES.nba.hfa, 1e-9, "Overlay's luck-free rating, wi
 near(nb4.proj.margin, (8 * ovPart.margin + 0.4 * bpiPart.margin) / 8.4, 0.06, 'Overlay 80%, each outside source 4%');
 // NHL: a favorite only when our win chance clears DraftKings' by 4 points; never more than Lean.
 const hockey = { home: { off: 3.3, def: 2.8 }, away: { off: 2.9, def: 3.2 } };
-const nhlAt = (mlH, mlA) => M.projectGame({ league: 'nhl', labels, lg: 3.05, ratings: hockey, trust: 0.7, dk: M.espnDkLines(espnOdds(-1.5, -1.5, 6.5, 6.5, mlH, mlA, mlH, mlA)) });
+// 4.0: Overlay's own rating (0.5 goals better here) is 80% of the number; without it, no pick.
+const nhlAt = (mlH, mlA, ov = { home: 0.5, away: 0 }) => M.projectGame({ league: 'nhl', labels, lg: 3.05, ratings: hockey, trust: 0.7, overlay: ov, dk: M.espnDkLines(espnOdds(-1.5, -1.5, 6.5, 6.5, mlH, mlA, mlH, mlA)) });
 const nh = nhlAt(-130, 110);
+const nhOv = nh.proj.parts.find(x => x.key === 'overlay'), nhGoals = nh.proj.parts.find(x => x.key === 'goals');
+near(nhOv.margin, 0.5 + RT.NHL_RATE.hca, 1e-9, "Overlay's rating with its own home ice");
+near(nh.proj.margin, (8 * nhOv.margin + (2 / 3) * nhGoals.margin) / (8 + 2 / 3), 0.06, 'Overlay 8, each outside source 2/3');
 assert.ok(nh.proj.pHome - M.noVig(-130, 110) >= 0.04, 'our chance is well above the price: ' + nh.proj.pHome);
 p = nh.best;
-assert.ok(p && p.market === 'ml' && p.side === 'home' && p.basis === 'number' && p.tier.key === 'lean' && p.mv === 'nhl 3.1', 'NHL favorite our number backs');
+assert.ok(p && p.market === 'ml' && p.side === 'home' && p.basis === 'number' && p.tier.key === 'lean' && p.mv === 'nhl 4.0', 'NHL favorite our number backs');
+assert.deepEqual([p.why.rec, p.why.roi], [[33, 21], 0.035], 'with its test record');
 near(p.p, 0.7 * p.pModel + 0.3 * p.pFair, 1e-9, 'win chance: 70% ours, 30% the price');
 assert.equal(nhlAt(-250, 205).best, null, 'a favorite priced past our chance: no pick');
+assert.equal(nhlAt(-130, 110, null).best, null, "no Overlay rating: no pick");
 // NFL: our number 2.5+ points from the spread.
 p = M.projectGame({ league: 'nfl', labels, tr: { home: 5.5, away: -0.5 }, dk: M.espnDkLines(espnOdds(-4.5, -4.5, 44.5, 44.5, -220, 180, -220, 180)) }).best;
 assert.ok(p && p.market === 'spread' && p.side === 'home' && p.tier.key === 'lean' && p.why.rec[0] === 22 && p.mv === 'nfl 3.3', 'NFL Lean at 2.5+ points: ' + JSON.stringify(p && p.why));
@@ -422,6 +428,23 @@ const pr2 = RT.solveNba([], { prior: new Map([['1', 2], ['2', -2]]) });
 assert.equal(pr2.get('1') - pr2.get('2'), 4, 'no games: last season\'s ratings');
 ok('NBA ratings and shooting luck');
 
+// --- 4.6: NHL ratings with shooting and goaltending luck out
+const nhlR = [];
+for (let i = 0; i < 6; i++) {
+  // P wins 4-1 at home every time on even shots (30 each): 4 of 30 is hot shooting, 1 of 30 hot goaltending.
+  nhlR.push({ date: `2026-11-${String(i + 1).padStart(2, '0')}`, h: 'P', a: 'Q', hs: 4, as: 1, neutral: false, so: false, sh: 30, gh: 4, sa: 30, ga: 1 });
+}
+const nowNhl = Date.parse('2026-11-07T12:00:00Z');
+const hPl = RT.solveNhl(nhlR, { now: nowNhl, k: 0.001 }, g => [g.hs, g.as]), hLk = RT.solveNhl(nhlR, { now: nowNhl, k: 0.001 });
+near(hPl.get('P') - hPl.get('Q'), 3 - RT.NHL_RATE.hca, 0.01, 'plain: P is three goals better, less home ice');
+// League rate 30/360; P's shooting and Q's goalie are pulled to (24 + 3000 × 1/12) / 3180, Q's and P's to (6 + 250) / 3180.
+const xP = 274 / 3180 * 2 - 1 / 12, xQ = 256 / 3180 * 2 - 1 / 12;
+near(hLk.get('P') - hLk.get('Q'), 30 * xP - 30 * xQ - RT.NHL_RATE.hca, 0.01, 'even shots: with the luck out, P is only a little better');
+const lkF = RT.nhlLuckGoals([{ date: '2026-11-01', h: 'P', a: 'Q', hs: 3, as: 2, so: true, sh: 25, gh: 2, sa: 25, ga: 2 }]);
+assert.deepEqual(lkF({ hs: 3, as: 2, so: true }), [2, 2], 'a shootout counts as a tie (no shots: plain)');
+assert.equal(RT.solveNhl([], { prior: new Map([['17', 0.5], ['22', -0.4]]) }).get('17'), 0.5, "no games: last season's ratings");
+ok('NHL ratings and luck');
+
 // --- NFL EPA, NBA efficiency, NHL expected goals
 const epaG = M.projectGame({ league: 'nfl', neutral: true, labels: { home: 'H', away: 'A' },
   epa: { home: { off: 0.10, def: -0.05, plays: 62 }, away: { off: -0.05, def: 0.05, plays: 60 }, lg: { e: 0, pts: 22 } } });
@@ -433,9 +456,11 @@ const effG = M.projectGame({ league: 'nba', neutral: true, labels: { home: 'H', 
 const effPart = effG.proj.parts.find(p => p.key === 'eff'), possN = 100 * 98 / 99;
 near(effPart.total, (118 * 114 / 114 + 112 * 110 / 114) * possN / 100, 0.06, 'efficiency × possessions');
 const nhlG = M.projectGame({ league: 'nhl', labels: { home: 'H', away: 'A' }, lg: 3.05, ratings: { home: { off: 3.3, def: 2.8 }, away: { off: 2.9, def: 3.2 } },
-  xgr: { home: { off: 3.4, def: 2.7 }, away: { off: 2.8, def: 3.3 }, lg: 3.05 }, dr: { homePts: 3.5, awayPts: 2.7 } });
-assert.deepEqual(nhlG.proj.parts.map(p => p.key), ['xg', 'goals', 'dr']);
-assert.deepEqual(nhlG.proj.parts.map(p => p.label), M.sportModel('nhl').sources, 'NHL part labels match its source names');
+  xgr: { home: { off: 3.4, def: 2.7 }, away: { off: 2.8, def: 3.3 }, lg: 3.05 }, dr: { homePts: 3.5, awayPts: 2.7 }, overlay: { home: 0.3, away: -0.1 } });
+assert.deepEqual(nhlG.proj.parts.map(p => p.key), ['xg', 'goals', 'dr', 'overlay']);
+assert.deepEqual(nhlG.proj.parts.map(p => p.label).sort(), [...M.sportModel('nhl').sources].sort(), 'NHL part labels match its source names');
+const mOf = k => nhlG.proj.parts.find(p => p.key === k).margin;
+near(nhlG.proj.margin, (8 * mOf('overlay') + (2 / 3) * (mOf('xg') + mOf('goals') + mOf('dr'))) / 10, 0.06, 'Overlay 80%, the outside sources 20% together');
 assert.ok(nhlG.proj.pHome > 0.55, 'the better team at home is favored: ' + nhlG.proj.pHome);
 ok('NFL EPA, NBA efficiency and NHL expected goals');
 

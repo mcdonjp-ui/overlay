@@ -11,8 +11,8 @@ notes, problems = [], []
 JARGON = ['grade', 'graded', 'Beat the close', '0.5u', '1u', '2u', 'in testing', 'pts from', 'Lean', 'Solid', 'Strong', 'LEAN', 'SOLID', 'STRONG']
 NEED = ['Example', 'Bills −3', '★★ pick ($5)', 'How far off we need to be', 'won 55% of 40', 'won 56% of 81',
         'underdogs', 'favorites', 'won 56% of 684', 'won 61% of 358', 'won 50% of 103', 'College basketball favorites stay at ★ for now',
-        'new, no test record yet', '★★★ only happens when a pattern adds a star to a ★★ pick', 'Why the sports are different',
-        'at least 53 of every 100', '2.5 points is a big gap', 'it needs 5.', 'More stars need proof', 'hockey’s rule is new',
+        'won 61% of 54', 'about $3.50 profit per $100', '★★★ only happens when a pattern adds a star to a ★★ pick', 'Why the sports are different',
+        'at least 53 of every 100', '2.5 points is a big gap', 'it needs 5.', 'More stars need proof', 'hockey’s rule has a short record', 'Nothing beat the puck line or the totals',
         'Patterns', 'shooting luck', 'won 56% of 480', 'The NBA is the sharpest', 'NBA picks come from shooting luck', 'In college basketball, that’s all a pattern does', 'In the NBA, a pattern can also pick by itself',
         'about $11 profit per $100', 'checked in the last 3 hours before the game', 'Locked picks', 'Line moved our way',
         'wind unders', '9+ mph', 'won 58% of 169', 'NFL wind unders: when 9+ mph', 'Wind beats the NFL total', 'A few picks don’t need a gap at all']

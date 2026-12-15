@@ -18,7 +18,7 @@ EXPECT = {
     'NCAAB': ['TeamRankings', 'Overlay ratings', 'Bart Torvik'],  # 4.3: college basketball 7.0 is Overlay 80%, TeamRankings 10%, Torvik 10%
     'NFL': ['TeamRankings', 'Overlay ratings', 'ESPN FPI', 'nflverse EPA', 'DRatings', 'Season scoring'],
     'NBA': ['ESPN BPI', 'Team efficiency', 'TeamRankings', 'DRatings', 'Season scoring'],
-    'NHL': ['MoneyPuck xG', 'Goals for and against', 'DRatings'],
+    'NHL': ['Overlay ratings', 'MoneyPuck xG', 'Goals for and against', 'DRatings'],  # 4.6: NHL 4.0 is Overlay 80%
     'NCAAF': ['TeamRankings', 'ESPN FPI', 'DRatings', 'Last five games'],
 }
 with sync_playwright() as p:
