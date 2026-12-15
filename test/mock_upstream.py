@@ -795,6 +795,12 @@ class H(BaseHTTPRequestHandler):
             return send_text(self, covers_html('ncaab' if 'ncaab' in m.group(1) else 'ncaaf'), 'text/html; charset=utf-8')
         if re.match(r'^/snap_counts/snap_counts_20\d\d\.csv$', p):
             return send_text(self, snaps_csv(), 'text/csv')
+        if p == '/v1/forecast':  # Open-Meteo: windy at Soldier Field (15 mph), calm everywhere else
+            d0 = datetime.strptime(q.get('start_date', '2026-01-01'), '%Y-%m-%d')
+            hours = [(d0 + timedelta(hours=i)).strftime('%Y-%m-%dT%H:00') for i in range(48)]
+            mph = 15.0 if abs(float(q.get('latitude', 0)) - 41.862) < 0.01 else 5.0
+            return self.send({'timezone': 'GMT', 'hourly_units': {'wind_speed_10m': 'mp/h'},
+                              'hourly': {'time': hours, 'wind_speed_10m': [mph] * 48, 'wind_gusts_10m': [round(mph * 1.6, 1)] * 48}})
         m = re.match(r'^/apis/site/v2/sports/(.+)/(scoreboard|injuries|summary)$', p)
         if m:
             lg = PATH2LG.get(m.group(1))

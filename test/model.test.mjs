@@ -245,7 +245,7 @@ assert.equal(pm.total.line, 42.5);
 ok('sharp books weighted');
 
 // --- every sport has its own model, version and pick patterns
-for (const [k, v] of Object.entries({ ncaab: '7.0', nfl: '3.2', nba: '4.0', nhl: '3.1', ncaaf: '3.1' })) {
+for (const [k, v] of Object.entries({ ncaab: '7.0', nfl: '3.3', nba: '4.0', nhl: '3.1', ncaaf: '3.1' })) {
   const S = M.sportModel(k);
   assert.ok(S && S.version === v && S.sources.length >= 3 && S.edge && (S.edge.spread || S.edge.mlFav || S.edge.luckFade), `${k} model ${S && S.version}`);
   for (const A of S.angles) assert.ok(A.w > A.l && A.name && A.plain && A.since && ['strong', 'solid', 'lean'].includes(A.tier), `${k} ${A.key}`);
@@ -333,7 +333,7 @@ near(p.p, 0.7 * p.pModel + 0.3 * p.pFair, 1e-9, 'win chance: 70% ours, 30% the p
 assert.equal(nhlAt(-250, 205).best, null, 'a favorite priced past our chance: no pick');
 // NFL: our number 2.5+ points from the spread.
 p = M.projectGame({ league: 'nfl', labels, tr: { home: 5.5, away: -0.5 }, dk: M.espnDkLines(espnOdds(-4.5, -4.5, 44.5, 44.5, -220, 180, -220, 180)) }).best;
-assert.ok(p && p.market === 'spread' && p.side === 'home' && p.tier.key === 'lean' && p.why.rec[0] === 22 && p.mv === 'nfl 3.2', 'NFL Lean at 2.5+ points: ' + JSON.stringify(p && p.why));
+assert.ok(p && p.market === 'spread' && p.side === 'home' && p.tier.key === 'lean' && p.why.rec[0] === 22 && p.mv === 'nfl 3.3', 'NFL Lean at 2.5+ points: ' + JSON.stringify(p && p.why));
 p = M.projectGame({ league: 'nfl', labels, tr: { home: 8, away: -1 }, dk: M.espnDkLines(espnOdds(-4.5, -4.5, 44.5, 44.5, -220, 180, -220, 180)) }).best;
 assert.ok(p && p.tier.key === 'solid', 'NFL Solid at 3.5+ points');
 // Its win chance is our cover chance (13-point spread of outcomes) leaning on our number over the price.
@@ -342,6 +342,20 @@ near(p.pModel, nflCover, 1e-6, 'our cover chance'); near(p.p, p.pModel, 1e-9, 'n
 const pT = M.projectGame({ league: 'nfl', labels, tr: { home: 8, away: -1 }, trust: 0.7, dk: M.espnDkLines(espnOdds(-4.5, -4.5, 44.5, 44.5, -220, 180, -220, 180)) }).best;
 near(pT.p, 0.7 * pT.pModel + 0.3 * pT.pFair, 1e-9, '70% our number, 30% the price');
 assert.equal(M.projectGame({ league: 'nfl', labels, tr: { home: 4, away: -1 }, dk: M.espnDkLines(espnOdds(-4.5, -4.5, 44.5, 44.5, -220, 180, -220, 180)) }).best, null, 'NFL: 2 points is not enough');
+// NFL 3.3: wind. 9+ mph forecast at kickoff outdoors, within 30 hours: the under, ahead of the spread rule.
+const dkW = M.espnDkLines(espnOdds(-4.5, -4.5, 44.5, 44.5, -220, 180, -220, 180));
+const nflW = (extra) => M.projectGame({ league: 'nfl', labels, tr: { home: 8, away: -1 }, dk: dkW, outdoor: true, wind: 12.4, hoursToStart: 20, ...extra }).best;
+p = nflW();
+assert.ok(p && p.market === 'total' && p.side === 'under' && p.line === 44.5 && p.label === 'Under 44.5' && p.tier.key === 'lean' && p.basis === 'number', 'wind 12 mph: the under at ★, over the 3.5-point spread pick: ' + JSON.stringify(p && p.why));
+assert.ok(p.why.kind === 'wind' && p.why.mph === 12 && p.why.cut === 9 && p.why.rec[0] === 98 && p.mv === 'nfl 3.3', 'why: the wind and its record');
+near(p.p, (98 + 50) / (169 + 100), 1e-9, 'its chance is the record, shrunk toward a coin flip');
+assert.equal(nflW({ wind: 8.9 }).market, 'spread', 'under 9 mph: the spread rule as before');
+assert.equal(nflW({ outdoor: false }).market, 'spread', 'indoors: no wind pick');
+assert.equal(nflW({ hoursToStart: 40 }).market, 'spread', 'more than 30 hours out: not yet');
+assert.equal(nflW({ wind: null }).market, 'spread', 'no forecast: no wind pick');
+p = M.projectGame({ league: 'nfl', labels, tr: { home: 4, away: 0 }, dk: dkW, outdoor: true, wind: 15, hoursToStart: 3 }).best;
+assert.ok(p && p.side === 'under', 'it picks even when our number sits right on the line');
+assert.equal(M.projectGame({ league: 'ncaaf', labels, ratings: { home: { fpi: 10 }, away: { fpi: 4 } }, dk: M.espnDkLines(espnOdds(-6.5, -6.5, 52.5, 52.5, -250, 205, -240, 200)), outdoor: true, wind: 20, hoursToStart: 3 }).best, null, 'only the NFL has the wind rule');
 // NCAAF: 5+ points; a favorite is a spread pick like any other, never an automatic moneyline.
 p = M.projectGame({ league: 'ncaaf', labels, ratings: { home: { fpi: 10 }, away: { fpi: 4 } }, tr: { home: 12, away: 2 }, dk: M.espnDkLines(espnOdds(-3.5, -3.5, 52.5, 52.5, -170, 145, -170, 145)) }).best;
 assert.ok(p && p.market === 'spread' && p.side === 'home' && p.line === -3.5 && p.mv === 'ncaaf 3.1', 'NCAAF favorite on the spread: ' + JSON.stringify(p && p.why));

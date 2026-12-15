@@ -19,7 +19,7 @@ const CACHE = {
 };
 const env = {
   ESPN_SITE_BASE: MOCK, ESPN_WEB_BASE: MOCK, ODDS_BASE: MOCK, ANTHROPIC_BASE: MOCK, TORVIK_BASE: MOCK, MONEYPUCK_BASE: MOCK,
-  DRATINGS_BASE: MOCK, TEAMRANKINGS_BASE: MOCK, NFLVERSE_BASE: MOCK, COVERS_BASE: MOCK,
+  DRATINGS_BASE: MOCK, TEAMRANKINGS_BASE: MOCK, NFLVERSE_BASE: MOCK, COVERS_BASE: MOCK, WIND_BASE: MOCK,
   ...(mode === 'nosecrets' ? {} : { SITE_PASSWORD: 'correct horse battery', ODDS_API_KEY: 'test-odds-key' }),
   ...(mode === 'full' ? { ANTHROPIC_API_KEY: 'test-claude-key', CACHE, DB: makeD1(process.env.D1_FILE || ':memory:') } : {}),
 };

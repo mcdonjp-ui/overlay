@@ -14,7 +14,8 @@ NEED = ['Example', 'Bills −3', '★★ pick ($5)', 'How far off we need to be'
         'new, no test record yet', '★★★ only happens when a pattern adds a star to a ★★ pick', 'Why the sports are different',
         'at least 53 of every 100', '2.5 points is a big gap', 'it needs 5.', 'More stars need proof', 'hockey’s rule is new',
         'Patterns', 'shooting luck', 'won 56% of 480', 'The NBA is the sharpest', 'NBA picks come from shooting luck', 'In college basketball, that’s all a pattern does', 'In the NBA, a pattern can also pick by itself',
-        'about $11 profit per $100', 'checked in the last 3 hours before the game', 'Locked picks', 'Line moved our way']
+        'about $11 profit per $100', 'checked in the last 3 hours before the game', 'Locked picks', 'Line moved our way',
+        'wind unders', '9+ mph', 'won 58% of 169', 'NFL wind unders: when 9+ mph', 'Wind beats the NFL total', 'A few picks don’t need a gap at all']
 
 
 def menu_block(pg):
@@ -45,7 +46,7 @@ with sync_playwright() as p:
         sizes = pg.locator('.menu .how-sizes').inner_text().replace('\n', ' ')
         if not re.search(r'★\s*\$2\.50.*★★\s*\$5.*★★★\s*\$10', sizes): problems.append(f'{label}: sizes {sizes!r}')
         trs = pg.locator('.menu .how-tbl tbody tr').count()
-        if trs != 6: problems.append(f'{label}: table has {trs} rows (5 sports, college basketball split into underdogs and favorites)')
+        if trs != 7: problems.append(f'{label}: table has {trs} rows (5 sports, college basketball split into underdogs and favorites, NFL wind unders)')
         pats = pg.locator('.menu .how-sub li').count()
         if pats != 3: problems.append(f'{label}: {pats} pattern rows')
         xs = pg.locator('.menu .how-sub li > span:not(.how-lv)').evaluate_all('els => [...new Set(els.map(e => Math.round(e.getBoundingClientRect().left)))]')
