@@ -1,33 +1,49 @@
-// NHL model. Three sources, averaged:
-//   MoneyPuck expected goals (shot quality, adjusted for score and venue), actual goals for and
-//   against, and DRatings' game projection (which accounts for the expected goalies).
-// Both ratings are blended with last season early on. Injuries to top scorers move the two
-// ratings; DRatings already has its own lineup.
-// Picks: no rating or pattern beat the NHL line over two seasons, so the only pick is a
-// moneyline favorite (−120 to −300) when our win chance is at least 4 points higher than
-// DraftKings' (without its margin). Lean at most, and no longer every favorite.
+// NHL model 4.0 (Dec 2026). The projection is 80% Overlay's own rating (ratings.js, solveNhl): every
+// team's goal margins this season, adjusted for the opponent and home ice, from half of last
+// season's, with hot and cold shooting and goaltending taken out (each goal against the shots that
+// made it). The other 20% is MoneyPuck expected goals, actual goals for and against, and DRatings'
+// game projection (which accounts for the expected goalies). The totals come from those three.
+// Injuries to top scorers move the numbers; DRatings already has its own lineup.
+// Picks: a moneyline favorite (−120 to −300) when our win chance is at least 4 points higher than
+// DraftKings' (without its margin), ★ at most. With our rating that won 33 of 54 at DraftKings'
+// opening prices (about $3.50 profit per $100; 36-19 at the closing prices) from late November
+// 2025 to mid-December 2026; with plain goals instead of the luck-free rating it lost (research/
+// bt_nhl.js). Nothing else beat the NHL line: not the gap to the line, the luck fade alone, the
+// puck line, the totals, or rest.
 import { registerModel } from '../model.js';
+import { NHL_RATE } from '../ratings.js';
+
+// Overlay's final 2025-26 ratings, halved (goals a game better than an average team on neutral
+// ice, ESPN team ids): the start of 2026-27's.
+export const NHL_PRIOR = { season: 2026, teams: {
+  1: 0.02, 2: 0.12, 3: -0.19, 4: -0.32, 5: 0, 6: 0.14, 7: 0.41, 8: -0.04, 9: 0.11, 10: 0.05, 11: 0.02, 12: -0.01, 13: -0.15,
+  14: 0.25, 15: 0.05, 16: 0.14, 17: 0.5, 18: -0.23, 19: -0.12, 20: 0.23, 21: -0.27, 22: -0.43, 23: 0.1, 25: -0.01, 26: -0.04,
+  27: -0.12, 28: -0.11, 29: 0.03, 30: 0.1, 37: 0.19, 124292: -0.2, 129764: 0.14 } };
 
 registerModel({
-  league: 'nhl', version: '3.1', label: 'NHL model',
-  sources: ['MoneyPuck xG', 'Goals for and against', 'DRatings'],
+  league: 'nhl', version: '4.0', label: 'NHL model',
+  sources: ['Overlay ratings', 'MoneyPuck xG', 'Goals for and against', 'DRatings'],
   edge: {
-    mlFav: { lo: -300, hi: -120, lean: 0.04, solid: null, about: '' },
+    mlFav: { lo: -300, hi: -120, lean: 0.04, solid: null, rec: [33, 21], roi: 0.035, about: '' },
   },
   angles: [],
   project(I, { L, hfa, injH, injA }) {
     const parts = [];
+    const O = I.overlay, haveO = !!(O && Number.isFinite(O.home) && Number.isFinite(O.away));
+    const w = haveO ? 2 / 3 : 1; // with Overlay's rating in, the other three share 20%
     const goals = (h, a, lg) => {
       const hp = Math.max(0.5, h.off + a.def - lg + hfa / 2 + injH), ap = Math.max(0.5, a.off + h.def - lg - hfa / 2 + injA);
       return { margin: hp - ap, total: hp + ap };
     };
     const X = I.xgr;
-    if (X && X.home && X.away && Number.isFinite(X.lg)) parts.push({ key: 'xg', label: 'MoneyPuck xG', ...goals(X.home, X.away, X.lg) });
+    if (X && X.home && X.away && Number.isFinite(X.lg)) parts.push({ key: 'xg', label: 'MoneyPuck xG', ...goals(X.home, X.away, X.lg), w });
     const R = I.ratings || {};
-    if (R.home && R.away) parts.push({ key: 'goals', label: 'Goals for and against', ...goals(R.home, R.away, Number.isFinite(I.lg) ? I.lg : L.lgFallback) });
+    if (R.home && R.away) parts.push({ key: 'goals', label: 'Goals for and against', ...goals(R.home, R.away, Number.isFinite(I.lg) ? I.lg : L.lgFallback), w });
     if (I.dr && Number.isFinite(I.dr.homePts) && Number.isFinite(I.dr.awayPts)) {
-      parts.push({ key: 'dr', label: 'DRatings', margin: I.dr.homePts - I.dr.awayPts, total: I.dr.homePts + I.dr.awayPts });
+      parts.push({ key: 'dr', label: 'DRatings', margin: I.dr.homePts - I.dr.awayPts, total: I.dr.homePts + I.dr.awayPts, w });
     }
-    return { parts };
+    if (haveO) parts.push({ key: 'overlay', label: 'Overlay ratings', margin: O.home - O.away + (hfa ? NHL_RATE.hca : 0) + injH - injA, w: 8 });
+    // The tested pick needs Overlay's rating; without it there's no pick.
+    return { parts, pickable: haveO };
   },
 });
