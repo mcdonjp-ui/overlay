@@ -10,16 +10,16 @@
 // counting more, starting from half of last season's. Luck: goals against the shots that made
 // them, the team's shooting and save rates pulled toward the league's (hockey's PDO).
 // What it found (Dec 2026; DraftKings' prices on ESPN from Nov 25, 2025; 937 games in 2025-26 and
-// 492 in 2026-27 to Dec 14; records from Nov 15 on):
-//   - Taking the luck out helps a lot: log loss 0.6851 -> 0.6819 (2025-26) and 0.6787 -> 0.6649
+// 527 in 2026-27 to Dec 14; records from Nov 15 on):
+//   - Taking the luck out helps a lot: log loss 0.6851 -> 0.6819 (2025-26) and 0.6787 -> 0.6659
 //     (2026-27), with home ice at 0.1 goals (home teams won 52% and 51%, down from 56%) and 3,000
 //     shots of league average in each rate (a: 1). DraftKings: 0.6817 / 0.6807 (open / close) in
 //     2025-26, 0.6627 / 0.6569 in 2026-27. Its line moves toward our number before games (8% of the
 //     gap; at 5+ points of win chance, 143 games moved our way and 89 against in 2025-26).
 //   - The moneyline favorite rule (-120 to -300, our win chance 4+ points over the no-vig price):
-//     33-21 at the opening prices (+3.5%), 36-19 at the closing ones (+11.8%) with the luck-free
+//     34-21 at the opening prices (+4.8%), 38-19 at the closing ones (+13.7%) with the luck-free
 //     rating; plain goals lose (-3% to -14%). Positive in 17 of 18 cells for home ice 0.05-0.15 and
-//     a 3-5 point cut; negative with 0.25 home ice. Most of the profit is 2026-27's (16-4 at 3).
+//     a 3-5 point cut; negative with 0.25 home ice. Most of the profit is 2026-27's (12-4 at 4, 17-4 at 3).
 //   - Nothing else held up in both seasons: the gap to the price on either side (2025-26 +3%,
 //     2026-27 -8%), the luck fade alone, totals (plain or luck-free), betting against a team on
 //     the second night of a back-to-back (-6% then +5%). Underdogs as a whole won money in 2025-26
@@ -31,7 +31,7 @@ window.NH = window.NH || {};
   const etDate = iso => new Date(new Date(iso).getTime() - 5 * 3600e3).toISOString().slice(0, 10);
   const num = v => { if (v == null) return null; const s = String(v).trim(); if (/^(pk|even)$/i.test(s)) return s.toLowerCase() === 'even' ? 100 : 0; const n = parseFloat(s.replace(/^[ou+]/i, '')); return Number.isFinite(n) ? n : null; };
   NH.status = NH.status || {};
-  NH.SEASONS = { 2025: ['2024-10-04', '2025-04-17'], 2026: ['2025-10-07', '2026-04-16'], 2027: ['2026-10-06', '2026-12-14'] };
+  NH.SEASONS = { 2025: ['2024-10-04', '2025-04-17'], 2026: ['2025-10-07', '2026-04-16'], 2027: ['2026-10-01', '2026-12-14'] };
   const pick = (x, s, k, f) => num(x && x[s] && x[s][k] && x[s][k][f]);
   NH.header = async (from, to) => {
     const res = await pool(days(from, to), 4, async d => { const j = await (await fetch(`https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=hockey&league=nhl&dates=${d}`, { credentials: 'omit' })).json(); return ((((j.sports || [])[0] || {}).leagues || [{}])[0] || {}).events || []; });
