@@ -1,4 +1,4 @@
-# Overlay — source (v5.0.0)
+# Overlay — source (v5.0.1)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -180,6 +180,7 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   call a page sends before the game is graded (SQL_UPSERT_CALL). Tracker → Big-game calls; Top
   plays lists the next three days' big games; the college lists' focus filter is "Picks & big games".
   The tests behind the ★ rules say big-game lines are the hardest to beat, so the calls' record is
-  watched on its own.
+  watched on its own. 5.0.1: a big game with a ★ pick is recorded under calls at that pick, so the
+  calls' record is every big game's side exactly as the page shows it.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
