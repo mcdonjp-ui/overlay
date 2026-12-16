@@ -13,7 +13,7 @@
 
 /*__ASSETS__*/
 
-const VERSION = '4.8.0';
+const VERSION = '4.9.0';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const PROMPT_VERSION = 'p7';
 
