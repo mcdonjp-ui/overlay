@@ -235,6 +235,7 @@ function parseEvent(ev, lk) {
   const w = ev.weather;
   return {
     id: String(ev.id), league: lk, date: ev.date, state: st.state || 'pre', completed: !!st.completed,
+    post: Number(ev.season && ev.season.type) === 3, // 4.9: bowls and playoffs
     statusText: st.shortDetail || st.detail || st.description || '',
     neutral: !!c.neutralSite, venue: (c.venue && c.venue.fullName) || '',
     city: [c.venue && c.venue.address && c.venue.address.city, c.venue && c.venue.address && c.venue.address.state].filter(Boolean).join(', '),
@@ -513,6 +514,54 @@ async function loadOverlayNfl(season, fresh) {
   if (!games.length && !prior) throw new Error('no NFL results yet');
   return { ratings: solveMargins(games, { prior }), games: games.length, at: Date.now() };
 }
+// 4.9: Overlay's own college football ratings (ratings.js, solveMargins with CFB_RATE): every FBS
+// game this season against another FBS team, week by week from ESPN's FBS boards, bowls included,
+// from last season's final ratings (NCAAF_PRIOR). FBS teams are last season's plus any team with six
+// games on those boards. Finished weeks never change, so they're kept; open weeks are read again.
+async function loadOverlayNcaaf(season, fresh) {
+  const key = `ov:ovcf:${season}`;
+  const c = LS.get(key);
+  const store = c && c.v === 1 && c.weeks ? c : { v: 1, weeks: {} };
+  store.open = {};
+  const cur = (await getJSON('/api/espn/scoreboard?league=ncaaf&date=current', { fresh })).data || {};
+  const type = Number(cur.season && cur.season.type) || 2, wk = Number(cur.week && cur.week.number) || 1;
+  const yr = Number(cur.season && cur.season.year) || season;
+  const over = yr !== season || type >= 3; // the regular season is done: every week up to 16 is final
+  const want = [];
+  for (let w = 1; w <= (over ? 16 : type === 2 ? wk : 0); w++) want.push([2, w]);
+  if (over) want.push([3, 1]); // ESPN keeps every bowl in one postseason "week"
+  const isCur = (t, w) => yr === season && t === type && w === wk;
+  const finals = ev => {
+    const out = [];
+    for (const e of ev || []) {
+      const g = parseEvent(e, 'ncaaf');
+      if (!g || g.state !== 'post' || !g.completed || !Number.isFinite(g.home.score) || !Number.isFinite(g.away.score)) continue;
+      out.push([g.id, g.home.id, g.away.id, g.home.score, g.away.score, g.neutral ? 1 : 0]);
+    }
+    return out;
+  };
+  await pool(want.filter(([t, w]) => isCur(t, w) || !store.weeks[`${t}:${w}`]), 4, async ([t, w]) => {
+    const k = `${t}:${w}`;
+    try {
+      const list = isCur(t, w) ? cur.events || [] : ((await getJSON(`/api/espn/scoreboard?league=ncaaf&season=${season}&week=${w}${t === 3 ? '&seasontype=3' : ''}&done=1`)).data || {}).events || [];
+      const done = list.every(e => ((e.status || {}).type || {}).completed);
+      // an empty week past the regular season simply didn't happen
+      if (!isCur(t, w) && done && (list.length || (over && t === 2))) store.weeks[k] = finals(list);
+      else store.open[k] = finals(list);
+    } catch {}
+  });
+  const { open, ...keepStore } = store;
+  LS.set(key, keepStore);
+  const seen = new Set(), all = [];
+  for (const list of [...Object.values(store.weeks), ...Object.values(open)]) for (const [id, h, a, hs, as, n] of list) if (!seen.has(id)) { seen.add(id); all.push({ h, a, hs, as, neutral: !!n }); }
+  const prior = NCAAF_PRIOR.season === season - 1 ? new Map(Object.entries(NCAAF_PRIOR.teams)) : null;
+  const cnt = new Map();
+  for (const g of all) for (const t of [g.h, g.a]) cnt.set(t, (cnt.get(t) || 0) + 1);
+  const fbs = t => (prior && prior.has(t)) || (cnt.get(t) || 0) >= 6;
+  const games = all.filter(g => fbs(g.h) && fbs(g.a));
+  if (!games.length && !prior) throw new Error('no college football results yet');
+  return { ratings: solveMargins(games, { ...CFB_RATE, prior }), games: games.length, at: Date.now() };
+}
 // 4.4: Overlay's own NBA ratings (ratings.js, solveNba): every final this season, day by day from
 // ESPN with each team's threes and free throws, from half of last season's rating (NBA_PRIOR). Two
 // versions, plain and with shooting luck taken out; the gap between them is the shooting-luck fade.
@@ -628,7 +677,7 @@ function overlayFor(raw, g) {
     const h = O.teams.get(g.home.id), a = O.teams.get(g.away.id);
     return h && a ? { home: h, away: a, R: O.R } : null;
   }
-  if (g.league === 'nfl') {
+  if (g.league === 'nfl' || g.league === 'ncaaf') {
     const h = O.ratings.get(String(g.home.id)), a = O.ratings.get(String(g.away.id));
     return Number.isFinite(h) && Number.isFinite(a) ? { home: h, away: a } : null;
   }
@@ -1206,6 +1255,7 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
       const season = lk === 'ncaaf' ? footballSeason(today) : endYearSeason(today);
       jobs.pi = settle(loadPowerIndex(lk, season, fresh));
       if (lk === 'ncaab') { jobs.pace = settle(loadPace(fresh)); jobs.tv = settle(loadTorvik(season, fresh)); jobs.ovr = settle(soft(loadOverlayNcaab(season, fresh), 15000)); }
+      if (lk === 'ncaaf') jobs.ovr = settle(soft(loadOverlayNcaaf(season, fresh), 25000));
     }
     // Other sites' models: DRatings for every sport, TeamRankings for all but hockey.
     jobs.dr = settle(loadDRatings(lk, fresh));
@@ -1264,7 +1314,7 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
       // (the feed can miss teams in the middle of the scoring table).
       const names = teamNames(next.pace && next.pace.names, games);
       if (R.tv) next.tv = (R.tv.ok && mapTorvik(R.tv.v, names)) || raw.tv || null;
-      if (R.ovr) next.ovr = (R.ovr.ok && mapOverlay(R.ovr.v, names)) || raw.ovr || null;
+      if (R.ovr) next.ovr = lk === 'ncaaf' ? (R.ovr.ok ? R.ovr.v : raw.ovr || null) : (R.ovr.ok && mapOverlay(R.ovr.v, names)) || raw.ovr || null;
       if (!next.pi.size) errors.push('Power ratings unavailable right now');
     }
     if (R.inj) next.inj = R.inj.ok ? parseInjuries(R.inj.v.data) : (raw.inj || new Map());
@@ -1336,6 +1386,7 @@ function computeGame(g) {
     market: g.market, dk: g.dk, labels: { home: g.home.abbr, away: g.away.abbr },
     pace: g.league === 'ncaab' ? paceFor(raw.pace, g) : null,
     overlay: overlayFor(raw, g), date: g.date, hoursToStart: (Date.parse(g.date) - Date.now()) / 3600e3,
+    postseason: !!g.post,
   });
   g.inj = { home: injH, away: injA };
   g.model = res.ok ? res : null;
@@ -3225,11 +3276,12 @@ function howPicks() {
   const sms = LEAGUE_ORDER.map(k => [k, sportModel(k)]).filter(x => x[1]);
   const nameOf = sm => sm.label.replace(/ model$/, '');
   let ex = null; // the table's first record, for the line that explains it
-  const cell = (gap, u, rec) => { ex = ex || rec; return `<td><b>${fmtNum(gap)}+ ${u}</b><small>won ${recP(rec)}% of ${rec[0] + rec[1]}</small></td>`; };
+  const cell = (gap, u, rec, max) => { ex = ex || rec; return `<td><b>${fmtNum(gap)}${max != null ? `–${fmtNum(max)}` : '+'} ${u}</b><small>won ${recP(rec)}% of ${rec[0] + rec[1]}</small></td>`; };
   const notes = [];
   const rows = sms.map(([k, sm]) => {
     const E = sm.edge || {}, r = (E.spread || [])[0], u = LEAGUES[k].kind === 'hockey' ? 'goals' : 'pts';
-    if (r && r.about) notes.push(`${nameOf(sm)}’s gaps only count ${esc(r.about)}. After that, only its patterns pick.`);
+    if (r && r.about) notes.push(`${nameOf(sm)} only picks ${esc(r.about)}.`);
+    if (r && r.max != null) notes.push(`${nameOf(sm)} skips games where our number is ${fmtNum(r.max)}+ points off: in tests those lost, because the line knew about players sitting out.`);
     let wind = '';
     if (E.windUnder) {
       const W = E.windUnder;
@@ -3249,7 +3301,7 @@ function howPicks() {
       return side('underdogs', r.dog) + side('favorites', r.fav);
     }
     let cells = '<td colspan="2" class="muted">Patterns only</td>';
-    if (r) cells = cell(r.lean, u, r.rec.lean) + (r.solid != null ? cell(r.solid, u, r.rec.solid) : '<td class="muted">–</td>');
+    if (r) cells = cell(r.lean, u, r.rec.lean, r.max) + (r.solid != null ? cell(r.solid, u, r.rec.solid) : '<td class="muted">–</td>');
     else if (E.mlFav) cells = `<td colspan="2">The favorite to win, when our win chance is ${Math.round(E.mlFav.lean * 100)}+ points higher than DraftKings’ odds give it (like 64% vs 60%)<small>${E.mlFav.rec ? `won ${recP(E.mlFav.rec)}% of ${E.mlFav.rec[0] + E.mlFav.rec[1]}${Number.isFinite(E.mlFav.roi) ? `, about ${fmtUsd(E.mlFav.roi * 100)} profit per $100` : ''}` : 'new, no test record yet'}</small></td>`;
     return `<tr><th scope="row">${esc(nameOf(sm))}</th>${cells}</tr>${wind}`;
   }).join('');
@@ -3270,7 +3322,7 @@ function howPicks() {
       <li><b>Points matter more in some sports.</b> Lots of NFL games end on exactly 3 or 7, so ${bar('nfl')} points is a big gap.</li>
       <li><b>The NBA is the sharpest.</b> No plain gap between our number and DraftKings’ held up there, so NBA picks come only from shooting luck, which beat even DraftKings’ final lines in tests.</li>
       <li><b>Wind beats the NFL total.</b> In 21 seasons of games, no team rating beat the NFL’s final spreads. Wind did beat the final totals: unders won when 9+ mph was in the forecast. So in the NFL, wind comes first.</li>
-      <li><b>Some are harder to call.</b> College football has huge mismatches and our number misses by more, so it needs ${bar('ncaaf')}.</li>
+      <li><b>College football bowls are a toss-up.</b> Players skip bowls for the NFL draft or transfer, and DraftKings’ line knows it. In the last three bowl seasons, bowls where our number was 3 to 7 points off won 28 of 50; further off lost. Outside the bowls, college football shows our number without a pick for now.</li>
       <li><b>More stars need proof.</b> A sport only gets ★★ when its tests show bigger gaps winning more often. The NBA’s shooting-luck picks didn’t win more at bigger gaps, and hockey’s rule has a short record, so both stay at ★ for now.</li>
       <li><b>Hockey is its own thing.</b> Nothing beat the puck line or the totals, so hockey only bets favorites to win outright, when our own rating likes them more than DraftKings does. That rating takes hot and cold shooting and goaltending out of each team’s games.</li>
     </ul>

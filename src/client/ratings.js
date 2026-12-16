@@ -154,6 +154,10 @@ export function projectEfficiency(R, h, a, neutral) {
 
 // ---------------------------------------------------------------- NFL
 export const MARGIN = { hfa: 1.7, lam: 3, keep: 0.5, iters: 60 };
+// 4.9: college football uses the same solver on FBS-vs-FBS games: 3 points of home field, last
+// season's final rating at 70% worth three games (research/bt_ncaaf.js; capping blowouts or weighting
+// recent games only made it worse).
+export const CFB_RATE = { hfa: 3, lam: 3, keep: 0.7 };
 // games: [{h, a, hs, as, neutral}] (team ids, final scores). prior: Map id -> last season's rating.
 // Returns Map id -> points better than an average team on a neutral field.
 export function solveMargins(games, opt = {}) {

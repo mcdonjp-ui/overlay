@@ -719,7 +719,8 @@ export function pickFor(S, input, P) {
     const line = side === 'home' ? X.spread.home : -X.spread.home;
     const R = (line > 0 ? rule.dog : rule.fav) || rule; // the underdog's or the favorite's cutoffs
     // A side with no cutoffs makes no picks; lean: null with a solid cutoff means ★★ only (7.1 underdogs).
-    const key = R.solid != null && gap >= R.solid ? 'solid' : R.lean != null && gap >= R.lean ? 'lean' : null;
+    // max: no pick at that gap or more (4.9: college football bowls 7+ off, where the line knows about opt-outs).
+    const key = R.max != null && gap >= R.max ? null : R.solid != null && gap >= R.solid ? 'solid' : R.lean != null && gap >= R.lean ? 'lean' : null;
     if (key) {
       const rec = R.rec[key];
       // Its win chance leans on our projection (the sport's model share, P.trust) over the price.
