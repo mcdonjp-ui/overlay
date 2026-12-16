@@ -1957,12 +1957,13 @@ function trackPick(g, b, asof) {
     market: b.market, side: b.side, line: b.line ?? null, price: Math.round(b.price), label: b.label,
     conf: b.conf, tier: b.tier && b.tier.key, p: r4(b.p), edge: r4(b.edge), mv: b.mv || null, asof: Math.round(asof), why: whyText(g, b).slice(0, 320) };
 }
-// 5.0: Overlay's call on a big game, at one unit; the newest before the game is the one graded.
-function trackCall(g, c, asof) {
+// 5.0: Overlay's side on a big game (its ★ pick, or its call when there isn't one), at one unit;
+// the newest before the game is the one graded.
+function trackCall(g, c, asof, why) {
   return { league: g.league, event: g.id, start: Date.parse(g.date), slate: slateOf(g.date),
     home: g.home.abbr, away: g.away.abbr, homeName: g.home.name, awayName: g.away.name,
     market: c.market, side: c.side, line: c.line ?? null, price: Math.round(c.price), label: c.label, units: 1, mv: c.mv || null,
-    asof: Math.round(asof), why: callText(g, c).slice(0, 320) };
+    asof: Math.round(asof), why: (why || callText(g, c)).slice(0, 320) };
 }
 // A game's DraftKings lines in the tracker's shorthand.
 function dkLines(dk) {
@@ -1989,8 +1990,9 @@ async function trackSync() {
     const sb = g.snap && g.snap.lock && g.snap.best && g.snap.best.mv === cur ? g.snap.best : null;
     if (g.state === 'pre' && start > now) {
       if (!g.model || !at) continue;
-      const call = bigCall(g);
-      if (call && call.price) calls.push(trackCall(g, call, at));
+      // 5.0.1: a big game's record follows what the page shows on it: the ★ pick, else the call.
+      const pos = isBig(g) ? (isPick(sb) ? sb : bigCall(g)) : null;
+      if (pos && pos.price) calls.push(trackCall(g, pos, at, pos === sb ? whyText(g, sb) : null));
       if (logsPick(sb)) picks.push(trackPick(g, sb, g.snap.at));
       // No pick from this model version: an older version's pick for this game is retired.
       else if (!g.model.fresh) retire.push({ id, mv: cur });
@@ -2148,7 +2150,7 @@ function trackView() {
   const uu = uUsd(), stakes = `★★★ picks bet ${fmtUsd(2 * uu)}, ★★ ${fmtUsd(uu)}, ★ ${fmtUsd(uu / 2)}.`;
   const ctrls = `<div class="trk-ctrls">${seg('trk-src', [['model', 'Overlay picks'], ['call', 'Big-game calls'], ['mine', 'My bets']], T.src, 'Whose picks')}${isModel ? seg('trk-set', [['cur', 'Current models'], ['old', 'Earlier models']], T.set, 'Which models') : ''}${seg('trk-days', [[7, '7 days'], [30, '30 days'], [0, 'All']], T.days, 'Time range')}</div>`;
   const models = LEAGUE_ORDER.map(lk => `${esc(LEAGUES[lk].label)} ${esc((sportModel(lk) || {}).version || '')}`).join(' · ');
-  const sub = T.src === 'call' ? 'Overlay’s call on every big game: the side our number likes at DraftKings’ line, as of the last look before the game. Counted at one unit each, apart from the ★ picks.'
+  const sub = T.src === 'call' ? 'Overlay’s side on every big game: its ★ pick, or its call when there isn’t one, at DraftKings’ line as of the last look before the game. One unit each, so big games can be judged on their own.'
     : !isModel ? 'Your own bets and combos, won or lost at your line, price and stake.'
     : cur ? `Picks from the models running now (${models}), each locked at the line it first appeared with and won or lost at that line. ${stakes}`
     : `Picks from earlier versions of each sport’s model, kept for the record. ${stakes} Older passes are logged at no stake.`;
@@ -3360,7 +3362,7 @@ function howPicks() {
     <div class="how-tbl-wrap"><table class="how-tbl"><thead><tr><th scope="col"><span class="vh">Sport</span></th><th scope="col">${lv('lean')}</th><th scope="col">${lv('solid')}</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="menu-note how-tbl-note">${ex ? `“Won ${recP(ex)}% of ${ex[0] + ex[1]}” means picks like it won ${recP(ex)}% of ${ex[0] + ex[1]} past games we tested. ` : ''}${notes.join(' ')} ★★★ only happens when a pattern adds a star to a ★★ pick.</p>
     <h4 class="how-h">Big games</h4>
-    <p>Every big game gets Overlay’s call, even when it isn’t a ★ pick: the side our number likes at DraftKings’ line. Big games are every NFL game, every bowl and playoff game, college games between two ranked teams or with a ranked team within 10 points, and NBA and NHL games on national TV. A call follows the line until the game starts, and calls keep their own record in the Tracker, at one unit each.</p>
+    <p>Every big game gets Overlay’s call, even when it isn’t a ★ pick: the side our number likes at DraftKings’ line. Big games are every NFL game, every bowl and playoff game, college games between two ranked teams or with a ranked team within 10 points, and NBA and NHL games on national TV. A call follows the line until the game starts. The Tracker’s Big-game calls tab keeps the record of every big game’s pick or call, at one unit each.</p>
     <h4 class="how-h">Why the sports are different</h4>
     <p>For each sport we used the smallest gap that made money in tests. At normal −110 odds that means winning at least 53 of every 100 bets.</p>
     <ul class="how-why">
