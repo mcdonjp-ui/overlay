@@ -250,7 +250,7 @@ ok('sharp books weighted');
 // --- every sport has its own model, version and pick patterns
 // College basketball 7.1 blends two rating sources (Overlay's own, built from Torvik's game files, and
 // TeamRankings): Torvik's ratings added nothing in tests. Every other sport blends three or more.
-for (const [k, v] of Object.entries({ ncaab: '7.1', nfl: '3.3', nba: '4.1', nhl: '4.0', ncaaf: '3.1' })) {
+for (const [k, v] of Object.entries({ ncaab: '7.1', nfl: '3.3', nba: '4.1', nhl: '4.0', ncaaf: '4.0' })) {
   const S = M.sportModel(k);
   assert.ok(S && S.version === v && S.sources.length >= (k === 'ncaab' ? 2 : 3) && S.edge && (S.edge.spread || S.edge.mlFav || S.edge.luckFade), `${k} model ${S && S.version}`);
   for (const A of S.angles) assert.ok(A.w > A.l && A.name && A.plain && A.since && ['strong', 'solid', 'lean'].includes(A.tier), `${k} ${A.key}`);
@@ -371,9 +371,21 @@ assert.equal(nflW({ wind: null }).market, 'spread', 'no forecast: no wind pick')
 p = M.projectGame({ league: 'nfl', labels, tr: { home: 4, away: 0 }, dk: dkW, outdoor: true, wind: 15, hoursToStart: 3 }).best;
 assert.ok(p && p.side === 'under', 'it picks even when our number sits right on the line');
 assert.equal(M.projectGame({ league: 'ncaaf', labels, ratings: { home: { fpi: 10 }, away: { fpi: 4 } }, dk: M.espnDkLines(espnOdds(-6.5, -6.5, 52.5, 52.5, -250, 205, -240, 200)), outdoor: true, wind: 20, hoursToStart: 3 }).best, null, 'only the NFL has the wind rule');
-// NCAAF: 5+ points; a favorite is a spread pick like any other, never an automatic moneyline.
-p = M.projectGame({ league: 'ncaaf', labels, ratings: { home: { fpi: 10 }, away: { fpi: 4 } }, tr: { home: 12, away: 2 }, dk: M.espnDkLines(espnOdds(-3.5, -3.5, 52.5, 52.5, -170, 145, -170, 145)) }).best;
-assert.ok(p && p.market === 'spread' && p.side === 'home' && p.line === -3.5 && p.mv === 'ncaaf 3.1', 'NCAAF favorite on the spread: ' + JSON.stringify(p && p.why));
+// NCAAF 4.0: Overlay 80% and TeamRankings 20%; picks only in bowls, ★ at 3 to 7 points off (never ★★, nothing at 7+).
+const dkCF = M.espnDkLines(espnOdds(-3.5, -3.5, 52.5, 52.5, -170, 145, -170, 145));
+const cf = (ov, extra = {}) => M.projectGame({ league: 'ncaaf', labels, neutral: true, ratings: { home: { fpi: 10 }, away: { fpi: 4 } }, tr: { home: 12, away: 2 }, overlay: ov, dk: dkCF, ...extra });
+const cfOv = m => ({ home: m, away: 0 }); // neutral field: Overlay alone says H by m
+let c4 = cf(cfOv(20));
+near(c4.proj.margin, 0.8 * 20 + 0.2 * (12 - 2), 0.06, 'Overlay 80%, TeamRankings 20% (a neutral field)');
+assert.deepEqual(c4.proj.parts.map(x => x.key), ['overlay', 'tr'], 'FPI is out of the number');
+assert.equal(c4.best, null, 'regular season: the number, no pick');
+p = cf(cfOv(10), { postseason: true }).best;
+assert.ok(p && p.market === 'spread' && p.side === 'home' && p.line === -3.5 && p.tier.key === 'lean' && p.mv === 'ncaaf 4.0', 'a bowl 3+ points off: ★ on our side ' + JSON.stringify(p && p.why));
+assert.equal(cf(cfOv(30), { postseason: true }).best, null, '7+ points off: no pick (the line knows about opt-outs)');
+assert.equal(cf(cfOv(11), { postseason: true }).best, null, 'just past 7 points off: no pick');
+assert.equal(cf(cfOv(9), { postseason: true }).best.tier.key, 'lean', 'just under 7 points off: ★');
+assert.equal(cf(cfOv(3), { postseason: true }).best, null, 'under 3 points off: no pick');
+assert.equal(cf(null, { postseason: true }).best, null, 'without Overlay ratings (3.1 blend): no picks');
 assert.equal(M.projectGame({ league: 'ncaaf', labels, ratings: { home: { fpi: 10 }, away: { fpi: 4 } }, dk: M.espnDkLines(espnOdds(-6.5, -6.5, 52.5, 52.5, -250, 205, -240, 200)) }).best, null, 'no automatic favorite');
 ok('picks: our number against the line, then the patterns');
 

@@ -9,10 +9,10 @@ BASE = 'http://127.0.0.1:8787'
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'test/out'
 notes, problems = [], []
 JARGON = ['grade', 'graded', 'Beat the close', '0.5u', '1u', '2u', 'in testing', 'pts from', 'Lean', 'Solid', 'Strong', 'LEAN', 'SOLID', 'STRONG']
-NEED = ['Example', 'Bills −3', '★★ pick ($5)', 'How far off we need to be', 'won 55% of 40', 'won 56% of 81',
+NEED = ['Example', 'Bills −3', '★★ pick ($5)', 'How far off we need to be', 'won 55% of 40', 'won 56% of 50', '3–7 pts', 'skips games where our number is 7+ points off', 'College football only picks in bowl games',
         'underdogs', 'favorites', 'won 63% of 475', 'won 55% of 227', 'College basketball favorites stay at ★ for now', 'College basketball underdogs need 6+ points',
         'won 62% of 55', 'about $4.80 profit per $100', '★★★ only happens when a pattern adds a star to a ★★ pick', 'Why the sports are different',
-        'at least 53 of every 100', '2.5 points is a big gap', 'it needs 5.', 'More stars need proof', 'hockey’s rule has a short record', 'Nothing beat the puck line or the totals',
+        'at least 53 of every 100', '2.5 points is a big gap', 'College football bowls are a toss-up', 'More stars need proof', 'hockey’s rule has a short record', 'Nothing beat the puck line or the totals',
         'Patterns', 'shooting luck', 'won 56% of 480', 'The NBA is the sharpest', 'NBA picks come from shooting luck', 'In every sport, a pattern never makes a pick on its own',
         'about $11 profit per $100', 'checked in the last 3 hours before the game', 'Locked picks', 'Line moved our way',
         'wind unders', '9+ mph', 'won 58% of 169', 'NFL wind unders: when 9+ mph', 'Wind beats the NFL total', 'A few picks don’t need a gap at all']

@@ -19,7 +19,7 @@ EXPECT = {
     'NFL': ['TeamRankings', 'Overlay ratings', 'ESPN FPI', 'nflverse EPA', 'DRatings', 'Season scoring'],
     'NBA': ['ESPN BPI', 'Team efficiency', 'TeamRankings', 'DRatings', 'Season scoring'],
     'NHL': ['Overlay ratings', 'MoneyPuck xG', 'Goals for and against', 'DRatings'],  # 4.6: NHL 4.0 is Overlay 80%
-    'NCAAF': ['TeamRankings', 'ESPN FPI', 'DRatings', 'Last five games'],
+    'NCAAF': ['Overlay ratings', 'TeamRankings', 'DRatings', 'Last five games'],  # 4.9: college football 4.0 is Overlay 80%, TeamRankings 20%
 }
 with sync_playwright() as p:
     b = p.chromium.launch()
