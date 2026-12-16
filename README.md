@@ -1,4 +1,4 @@
-# Overlay — source (v4.8.0)
+# Overlay — source (v4.9.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -66,9 +66,10 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
 ## How picks work (4.0.0)
 
 - Each sport blends its sources, weighted by how well they predicted past games. College basketball
-  (7.1) is 80% Overlay's own ratings and 20% TeamRankings; the NFL's Overlay ratings carry 35%.
+  (7.1) and college football (4.0) are 80% Overlay's own ratings and 20% TeamRankings; the NFL's
+  Overlay ratings carry 35%.
 - A pick needs our number to sit far enough from DraftKings' spread (college basketball: an underdog
-  6+ points is ★★, a favorite 3+ is ★, all season; NFL 2.5+; NCAAF 5+; the NBA only bets
+  6+ points is ★★, a favorite 3+ is ★, all season; NFL 2.5+; college football 3 to 7 in bowls only, ★; the NBA only bets
   shooting luck, below), or, outside
   college basketball, a market pattern with a long record. A pattern that backs a number pick adds a
   star (4.7.0: patterns never pick alone). NHL picks a moneyline favorite only when our win chance
@@ -159,5 +160,15 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   was less accurate than TeamRankings and added nothing to the picks, so TeamRankings takes the
   whole 20%; KenPom is the same kind of rating, so not worth buying. College basketball totals
   (Overlay's own) were 50% against the closing totals in every season: no totals picks.
+- 4.9.0: college football 4.0. Overlay's own rating (ratings.js solveMargins with CFB_RATE: FBS-vs-FBS
+  scoring margins, 3 points of home field, 70% of last season worth three games; NCAAF_PRIOR) from
+  ESPN's FBS boards week by week, bowls included (ov:ovcf in the browser), is 80% of the number and
+  TeamRankings 20%; DRatings and the last five games give the total. Picks only in bowls (James's
+  call), ★ at 3 to 7 points off: 28-22 at the opening line over the 2023-25 bowls (27-20 at the
+  close). 7+ off went 5-9 and 10-16, so it makes no pick there (a rule's max; model.js), with each
+  team's rating from the games before the bowl
+  (research/bt_ncaaf.js; older lines from ESPN's core API). No regular-season rule held up (about
+  even for this rating and TeamRankings, 2024-26), so the regular season shows the number without a
+  pick until it's retested.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
