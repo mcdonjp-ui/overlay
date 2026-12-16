@@ -1,4 +1,4 @@
-# Overlay — source (v4.9.0)
+# Overlay — source (v5.0.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -170,5 +170,16 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   (research/bt_ncaaf.js; older lines from ESPN's core API). No regular-season rule held up (about
   even for this rating and TeamRankings, 2024-26), so the regular season shows the number without a
   pick until it's retested.
+- 5.0.0: big games always get Overlay's call (James: the site is for the weekend bettor, so the
+  games people watch need a side). Big games: every NFL game, every bowl and playoff game, college
+  games between two ranked teams or with a ranked team within 10 points, NBA and NHL games on
+  national TV (app.js isBig). The call (model.js callFor) is the side our number likes at
+  DraftKings' line however small the gap; for hockey, the moneyline side our win chance likes more
+  than the price. A big game with a ★ pick shows the pick. Calls are tracked apart from the ★ picks
+  (src 'call', ids c:<league>:<event>, one unit each) and follow the line until kickoff: the newest
+  call a page sends before the game is graded (SQL_UPSERT_CALL). Tracker → Big-game calls; Top
+  plays lists the next three days' big games; the college lists' focus filter is "Picks & big games".
+  The tests behind the ★ rules say big-game lines are the hardest to beat, so the calls' record is
+  watched on its own.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
