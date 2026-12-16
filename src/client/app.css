@@ -279,6 +279,8 @@ h2.sec-title { font-size: 21px; letter-spacing: -0.025em; }
 .tier-solid { background: var(--hl-soft); color: var(--ink); }
 .tier-lean { box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); }
 .tier-pass, .tier-none, .tier-plain { color: var(--ink-3); padding-inline: 0; }
+/* 5.0: Overlay's call on a big game (not a star pick) */
+.tier-call { box-shadow: inset 0 0 0 1.5px var(--acc); color: var(--ink); }
 .cf { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 62px; flex: none; }
 
 /* weather chip */

@@ -1773,6 +1773,28 @@ function mkLabel(mk) {
 }
 const fromLive = (mk, market) => !!(mk && mk.from && mk.from[market] === 'live');
 function bestOf(g) { return g.model ? g.model.best : null; }
+// 5.0: the games a weekend bettor watches, which always get Overlay's call: every NFL game, every
+// bowl and playoff game, college games between two ranked teams or with a ranked team within 10
+// points, and NBA and NHL games on national TV.
+const NATIONAL_TV = { nba: ['ESPN', 'ABC', 'NBC', 'Peacock', 'Prime Video', 'NBA TV', 'TNT'], nhl: ['ESPN', 'ABC', 'TNT', 'TBS', 'truTV'] };
+function isBig(g) {
+  if (g.league === 'nfl' || g.post) return true;
+  if (g.league === 'ncaab' || g.league === 'ncaaf') {
+    const sp = g.dk && g.dk.spread && Number.isFinite(g.dk.spread.home) ? Math.abs(g.dk.spread.home) : null;
+    return !!(g.home.rank && g.away.rank) || (!!(g.home.rank || g.away.rank) && sp != null && sp <= 10);
+  }
+  const tv = NATIONAL_TV[g.league];
+  return !!tv && String(g.broadcast || '').split('/').some(x => tv.includes(x.trim()));
+}
+// Overlay's call on a big game before it starts (null for other games).
+const bigCall = g => (g.state === 'pre' && g.model && g.model.call && isBig(g) ? g.model.call : null);
+function callText(g, c) {
+  const T = c.side === 'home' ? g.home : g.away, O = c.side === 'home' ? g.away : g.home;
+  const name = T.short || T.name || T.abbr, other = O.short || O.name || O.abbr;
+  if (c.market === 'ml') return `We give ${name} a ${c.our}% chance to win; DraftKings’ price says ${c.fair}%.`;
+  const ours = Math.abs(c.our) < 0.05 ? 'a dead heat' : c.our > 0 ? `${name} by ${fmtNum(c.our)}` : `${other} by ${fmtNum(-c.our)}`;
+  return `Our number has ${ours}, ${fmtNum(c.gap)} point${c.gap === 1 ? '' : 's'} better for ${name} than the line.`;
+}
 
 function logo(t, size = 24) {
   const style = `--lg:${size}px`;
@@ -1888,7 +1910,7 @@ const TIER_UNITS = { strong: 2, solid: 1, lean: 0.5, pass: 0 };
 const logsPick = b => !!(b && b.tier && b.tier.key in TIER_UNITS && (TIER_UNITS[b.tier.key] > 0 || b.edge > 0));
 const T = {
   on: null,
-  src: LS.get('ov:trk:src', 'model') === 'mine' ? 'mine' : 'model',
+  src: ['mine', 'call'].includes(LS.get('ov:trk:src', 'model')) ? LS.get('ov:trk:src', 'model') : 'model',
   days: [7, 30, 0].includes(LS.get('ov:trk:days', 30)) ? LS.get('ov:trk:days', 30) : 30,
   set: LS.get('ov:trk:set', 'cur') === 'old' ? 'old' : 'cur', // Overlay picks: the current models' or earlier ones'
   stats: {}, mine: new Map(), legs: new Map(), mineSig: '', form: null, busy: new Set(), daysOpen: false, passOpen: new Set(),
@@ -1935,6 +1957,13 @@ function trackPick(g, b, asof) {
     market: b.market, side: b.side, line: b.line ?? null, price: Math.round(b.price), label: b.label,
     conf: b.conf, tier: b.tier && b.tier.key, p: r4(b.p), edge: r4(b.edge), mv: b.mv || null, asof: Math.round(asof), why: whyText(g, b).slice(0, 320) };
 }
+// 5.0: Overlay's call on a big game, at one unit; the newest before the game is the one graded.
+function trackCall(g, c, asof) {
+  return { league: g.league, event: g.id, start: Date.parse(g.date), slate: slateOf(g.date),
+    home: g.home.abbr, away: g.away.abbr, homeName: g.home.name, awayName: g.away.name,
+    market: c.market, side: c.side, line: c.line ?? null, price: Math.round(c.price), label: c.label, units: 1, mv: c.mv || null,
+    asof: Math.round(asof), why: callText(g, c).slice(0, 320) };
+}
 // A game's DraftKings lines in the tracker's shorthand.
 function dkLines(dk) {
   if (!dk) return null;
@@ -1952,7 +1981,7 @@ function trackSoon(ms = 1500) {
 // since the last send. The server keeps the first pick it gets for a game.
 async function trackSync() {
   if (!T.on || T.syncing) return;
-  const now = Date.now(), picks = [], lines = [], retire = [];
+  const now = Date.now(), picks = [], lines = [], retire = [], calls = [];
   for (const g of allGames()) {
     const start = Date.parse(g.date);
     if (!Number.isFinite(start)) continue;
@@ -1960,6 +1989,8 @@ async function trackSync() {
     const sb = g.snap && g.snap.lock && g.snap.best && g.snap.best.mv === cur ? g.snap.best : null;
     if (g.state === 'pre' && start > now) {
       if (!g.model || !at) continue;
+      const call = bigCall(g);
+      if (call && call.price) calls.push(trackCall(g, call, at));
       if (logsPick(sb)) picks.push(trackPick(g, sb, g.snap.at));
       // No pick from this model version: an older version's pick for this game is retired.
       else if (!g.model.fresh) retire.push({ id, mv: cur });
@@ -1970,8 +2001,8 @@ async function trackSync() {
       picks.push(trackPick(g, sb, g.snap.at));
     }
   }
-  if (!picks.length && !lines.length && !retire.length) return;
-  const body = { picks, lines, retire };
+  if (!picks.length && !lines.length && !retire.length && !calls.length) return;
+  const body = { picks, lines, retire, calls };
   const h = hashStr(JSON.stringify(body));
   if (T.sig && T.sig.h === h && now - T.sig.at < 3 * 3600e3) return;
   T.syncing = true;
@@ -2115,9 +2146,10 @@ function trackView() {
   const seg = (act, items, cur, label) => `<div class="seg" role="group" aria-label="${label}">${items.map(([v, l]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${l}</button>`).join('')}</div>`;
   const cur = isModel && T.set === 'cur';
   const uu = uUsd(), stakes = `★★★ picks bet ${fmtUsd(2 * uu)}, ★★ ${fmtUsd(uu)}, ★ ${fmtUsd(uu / 2)}.`;
-  const ctrls = `<div class="trk-ctrls">${seg('trk-src', [['model', 'Overlay picks'], ['mine', 'My bets']], T.src, 'Whose picks')}${isModel ? seg('trk-set', [['cur', 'Current models'], ['old', 'Earlier models']], T.set, 'Which models') : ''}${seg('trk-days', [[7, '7 days'], [30, '30 days'], [0, 'All']], T.days, 'Time range')}</div>`;
+  const ctrls = `<div class="trk-ctrls">${seg('trk-src', [['model', 'Overlay picks'], ['call', 'Big-game calls'], ['mine', 'My bets']], T.src, 'Whose picks')}${isModel ? seg('trk-set', [['cur', 'Current models'], ['old', 'Earlier models']], T.set, 'Which models') : ''}${seg('trk-days', [[7, '7 days'], [30, '30 days'], [0, 'All']], T.days, 'Time range')}</div>`;
   const models = LEAGUE_ORDER.map(lk => `${esc(LEAGUES[lk].label)} ${esc((sportModel(lk) || {}).version || '')}`).join(' · ');
-  const sub = !isModel ? 'Your own bets and combos, won or lost at your line, price and stake.'
+  const sub = T.src === 'call' ? 'Overlay’s call on every big game: the side our number likes at DraftKings’ line, as of the last look before the game. Counted at one unit each, apart from the ★ picks.'
+    : !isModel ? 'Your own bets and combos, won or lost at your line, price and stake.'
     : cur ? `Picks from the models running now (${models}), each locked at the line it first appeared with and won or lost at that line. ${stakes}`
     : `Picks from earlier versions of each sport’s model, kept for the record. ${stakes} Older passes are logged at no stake.`;
   const head = `<div class="sec-head"><div><h1 class="sec-title">Tracker</h1><div class="sec-sub">${sub}</div></div></div>${ctrls}`;
@@ -2131,6 +2163,8 @@ function trackView() {
   if (!d.total) {
     return `<section class="sec">${head}<div class="empty">${isModel && !cur
       ? `<b>No picks from earlier models${T.days ? ` in the last ${T.days} days` : ''}</b>Switch to <b>Current models</b> for the picks being made now.`
+      : T.src === 'call'
+      ? '<b>No calls graded yet</b>Overlay makes a call on every big game while you browse. Results land here after the games end.'
       : isModel
       ? '<b>Tracking starts now</b>Overlay logs each pick while you browse and marks it won or lost when the game ends. The first results land here after today’s games.'
       : '<b>No bets tracked yet</b>Open any game and tap <b>Track this bet</b>. Your line, price and stake are saved here and marked won or lost automatically.'}</div></section>`;
@@ -2175,7 +2209,7 @@ function trackView() {
   // "nba 1.0", or "nba old" for picks made by the shared model (3.0) before each sport had its own.
   const modelName = k => { const [lg, v] = String(k).split(' '); const L = LEAGUES[lg]; return `${esc(L ? L.label : lg)} <span class="muted">${v === 'old' || !v ? 'shared 3.0' : `v${esc(v)}`}</span>`; };
   const brks = [
-    brk(isModel ? 'By stars' : 'By Overlay stars', d.tiers || [], ['strong', 'solid', 'lean', 'pass'], tierName),
+    T.src === 'call' ? '' : brk(isModel ? 'By stars' : 'By Overlay stars', d.tiers || [], ['strong', 'solid', 'lean', 'pass'], tierName),
     brk('By league', d.leagues || [], [...LEAGUE_ORDER, 'multi'], k => esc((LEAGUES[k] || {}).label || (k === 'multi' ? 'Multi-league' : k))),
     brk('By bet type', d.markets || [], ['spread', 'ml', 'total', 'combo'], k => esc(MK[k] || k)),
     // Earlier models only: each sport's versions, newest first (the current view has one per sport).
@@ -2583,7 +2617,8 @@ function topView() {
   const all = topPlays(), list = topList().slice(0, 12);
   const shown = new Set(list.slice(0, 6));
   const live = allGames().filter(g => g.state === 'in');
-  const next = allGames().filter(g => g.state === 'pre' && Date.parse(g.date) > Date.now() && !shown.has(g)).sort(byDate).slice(0, 6);
+  const big = allGames().filter(g => bigCall(g) || (isBig(g) && g.state === 'pre' && g.model && isPick(g.model.best))).filter(g => Date.parse(g.date) > Date.now() && Date.parse(g.date) - Date.now() < 3 * 864e5).sort(byDate).slice(0, 16);
+  const next = allGames().filter(g => g.state === 'pre' && Date.parse(g.date) > Date.now() && !shown.has(g) && !big.includes(g)).sort(byDate).slice(0, 6);
   const ctrl = `<div class="seg" role="group" aria-label="Which games"><button data-act="topfilter" data-f="all" aria-pressed="${filt === 'all'}">All</button><button data-act="topfilter" data-f="today" aria-pressed="${filt === 'today'}">Today</button></div>`;
   const sub = list.length ? `${list.length} play${list.length === 1 ? '' : 's'}${filt === 'today' ? ' today' : ''} · ranked by confidence` : 'Ranked by confidence';
   const head = `<div class="sec-head"><div><h1 class="sec-title">Top plays</h1><div class="sec-sub">${sub}</div></div>${ctrl}</div>`;
@@ -2593,7 +2628,7 @@ function topView() {
       ? `<div class="empty"><b>Nothing worth taking today</b>${all.length} play${all.length === 1 ? '' : 's'} later this week — switch to All to see ${all.length === 1 ? 'it' : 'them'}.</div>`
       : `<div class="empty"><b>No edges worth taking right now</b>Every priced game is a pass at the moment. Lines move — check back closer to game time.</div>`;
   const board = (title, games) => games.length ? `<section class="sec"><div class="sec-head"><h2 class="sec-title">${title}</h2></div><div class="board">${games.map(g => gameRow(g, false)).join('')}</div></section>` : '';
-  return `${bannersFor(LEAGUE_ORDER)}<section class="sec">${head}${body}</section>${board('Live now', live)}${board('On deck', next)}`;
+  return `${bannersFor(LEAGUE_ORDER)}<section class="sec">${head}${body}</section>${board('Big games', big)}${board('Live now', live)}${board('On deck', next)}`;
 }
 function heroPlay(g) {
   const b = g.model.best, tk = tierKey(b), L = LEAGUES[g.league];
@@ -2651,8 +2686,10 @@ function gameRow(g, grouped) {
     // 4.5: an open-air NFL game too far out for the wind rule can still get a wind pick later.
     const WU = ((sportModel(g.league) || {}).edge || {}).windUnder;
     const windLater = !!(WU && NFL_OPEN_AIR[g.home.abbr] && !g.neutral && g.indoor !== true && Date.parse(g.date) - Date.now() > WU.hours * 3600e3);
-    cf = `${dial(b ? b.conf : null, tk, 46)}${b ? tierBadge(tk, b.tier.label) : `<span class="tier tier-none">${g.model ? (lined ? 'No pick' : 'No line') : 'No data'}</span>`}`;
+    const call = b ? null : bigCall(g);
+    cf = `${call ? '' : dial(b ? b.conf : null, tk, 46)}${b ? tierBadge(tk, b.tier.label) : call ? '<span class="tier tier-call">Call</span>' : `<span class="tier tier-none">${g.model ? (lined ? 'No pick' : 'No line') : 'No data'}</span>`}`;
     gp = b ? `<div class="pk-l">${esc(b.label)}<span class="pr">${esc(fmtPrice(b.price))}</span></div>${trkTag(g)}<div class="why">${reasonText(g)}</div>`
+      : call ? `<div class="pk-l">${esc(call.label)}<span class="pr">${esc(fmtPrice(call.price))}</span></div>${trkTag(g)}<div class="why">Overlay’s call: ${esc(callText(g, call))}</div>`
       : `<div class="nopick">${g.model ? (lined ? (windLater ? 'No pick yet: our numbers aren’t far enough from the line. We check the wind the day before.' : 'No pick: our numbers aren’t far enough from the line.') : 'No betting line posted yet.') : g.noModel === 'no-ratings' ? 'Not enough rating data for this matchup.' : 'Projection unavailable.'}</div>${trkTag(g)}`;
   } else {
     const sb = g.snap && g.snap.best, gr = gradeOf(g);
@@ -2676,14 +2713,14 @@ function leagueView(lk) {
   const filt = S.filter[lk] || (college ? 'focus' : 'all');
   let games = (data && data.games) || [];
   const total = games.length;
-  if (college && filt === 'focus') games = games.filter(g => g.state === 'in' || g.home.rank || g.away.rank || (g.model && isPick(g.model.best)) || (g.state === 'post' && g.snap));
+  if (college && filt === 'focus') games = games.filter(g => g.state === 'in' || g.home.rank || g.away.rank || isBig(g) || (g.model && isPick(g.model.best)) || (g.state === 'post' && g.snap));
   const groups = new Map();
   for (const g of games) {
     const k = ymd(new Date(g.date));
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(g);
   }
-  const ctrl = college ? `<div class="seg" role="group" aria-label="Filter"><button data-act="filter" data-league="${lk}" data-f="focus" aria-pressed="${filt === 'focus'}">Picks &amp; ranked</button><button data-act="filter" data-league="${lk}" data-f="all" aria-pressed="${filt === 'all'}">All ${total}</button></div>` : '';
+  const ctrl = college ? `<div class="seg" role="group" aria-label="Filter"><button data-act="filter" data-league="${lk}" data-f="focus" aria-pressed="${filt === 'focus'}">Picks &amp; big games</button><button data-act="filter" data-league="${lk}" data-f="all" aria-pressed="${filt === 'all'}">All ${total}</button></div>` : '';
   const head = `<div class="sec-head"><div><h1 class="sec-title">${esc(L.label)}</h1><div class="sec-sub">${L.days > 2 ? 'This week' : 'Today and tomorrow'} · the % beside each team is Overlay’s win chance</div></div>${ctrl}</div>`;
   if (!data) return `<section class="sec">${head}${skeleton(false)}</section>`;
   if (!games.length) return `${bannersFor([lk])}<section class="sec">${head}<div class="empty"><b>No ${esc(L.label)} games in this window</b>${college && filt === 'focus' && total ? 'Switch to “All” to see every game.' : 'Check back later.'}</div></section>`;
@@ -2916,6 +2953,12 @@ function pickCard(g) {
   const m = g.model;
   if (!m) return g.market ? `<section class="pick-card none">${trackBlock(g)}</section>` : '';
   const b = isPick(m.best) ? m.best : null;
+  const call = b ? null : bigCall(g);
+  if (call) {
+    return `<section class="pick-card call"><div class="pc-head"><h3>Overlay’s call</h3><span class="tier tier-call">Call</span></div>
+      <div class="pc-label">${esc(call.label)}<span class="pr">${esc(fmtPrice(call.price))}</span></div>
+      <p class="pc-none">${esc(callText(g, call))} Every big game gets a call. Calls aren’t ★ picks: they keep their own record in the Tracker.</p>${g.market ? trackBlock(g) : ''}</section>`;
+  }
   if (!b) {
     const lean = m.best && m.best.label ? ` Our numbers lean to ${m.best.label}, but not enough to bet.` : '';
     const why = g.dk || g.market ? `No pick on this game. Our numbers aren’t far enough from the sportsbook’s to bet.${lean}` : 'No betting line yet, so no pick.';
@@ -3316,6 +3359,8 @@ function howPicks() {
     <h4 class="how-h">How far off we need to be</h4>
     <div class="how-tbl-wrap"><table class="how-tbl"><thead><tr><th scope="col"><span class="vh">Sport</span></th><th scope="col">${lv('lean')}</th><th scope="col">${lv('solid')}</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="menu-note how-tbl-note">${ex ? `“Won ${recP(ex)}% of ${ex[0] + ex[1]}” means picks like it won ${recP(ex)}% of ${ex[0] + ex[1]} past games we tested. ` : ''}${notes.join(' ')} ★★★ only happens when a pattern adds a star to a ★★ pick.</p>
+    <h4 class="how-h">Big games</h4>
+    <p>Every big game gets Overlay’s call, even when it isn’t a ★ pick: the side our number likes at DraftKings’ line. Big games are every NFL game, every bowl and playoff game, college games between two ranked teams or with a ranked team within 10 points, and NBA and NHL games on national TV. A call follows the line until the game starts, and calls keep their own record in the Tracker, at one unit each.</p>
     <h4 class="how-h">Why the sports are different</h4>
     <p>For each sport we used the smallest gap that made money in tests. At normal −110 odds that means winning at least 53 of every 100 bets.</p>
     <ul class="how-why">
@@ -3409,7 +3454,7 @@ document.addEventListener('click', e => {
   else if (act === 'filter') { S.filter[el.dataset.league] = el.dataset.f; LS.set('ov:filter', S.filter); renderMain(); }
   else if (act === 'topfilter') { S.filter.top = el.dataset.f; LS.set('ov:filter', S.filter); renderMain(); heroAnalysis(); }
   else if (act === 'analysis') loadAnalysis(findGame(S.open), { force: el.dataset.force === '1' });
-  else if (act === 'trk-src') { T.src = el.dataset.v === 'mine' ? 'mine' : 'model'; LS.set('ov:trk:src', T.src); renderMain(); }
+  else if (act === 'trk-src') { T.src = ['mine', 'call'].includes(el.dataset.v) ? el.dataset.v : 'model'; LS.set('ov:trk:src', T.src); renderMain(); }
   else if (act === 'trk-days') { T.days = Number(el.dataset.v) || 0; LS.set('ov:trk:days', T.days); renderMain(); }
   else if (act === 'trk-set') { T.set = el.dataset.v === 'old' ? 'old' : 'cur'; LS.set('ov:trk:set', T.set); renderMain(); }
   else if (act === 'trk-retry') { delete T.stats[statKey()]; renderMain(); }

@@ -563,7 +563,7 @@ export function projectGame(input) {
 
   // ---- the pick (see pickFor)
   const best = pickFor(S, input, { margin, total: proj.total, pHome, trust, pickable: out.pickable !== false, luckGap: out.luckGap });
-  return { ok: true, proj, bets, best, model, quality: { side: qSide, total: qTotal },
+  return { ok: true, proj, bets, best, call: callFor(S, input, { margin, pHome }), model, quality: { side: qSide, total: qTotal },
     winner: { side: pHome >= 0.5 ? 'home' : 'away', p: Math.max(pHome, 1 - pHome) } };
 }
 // The old way of picking, kept for reference and tests: grade each bet by model confidence and
@@ -695,6 +695,27 @@ export function linesOf(input) {
   if (dk && dk.ml && Number.isFinite(dk.ml.home) && Number.isFinite(dk.ml.away)) out.ml = { home: dk.ml.home, away: dk.ml.away };
   else if (M && M.ml && M.ml.home && M.ml.away) out.ml = { home: M.ml.home.price, away: M.ml.away.price };
   return out;
+}
+// 5.0: the call, for every game (the page shows and tracks it for the big games): the side our
+// number likes at DraftKings' line (the consensus without one), however small the gap. Spread
+// sports: our margin against the spread. Hockey: the moneyline side our win chance likes more than
+// the price does. No call when our number sits right on the line.
+export function callFor(S, input, P) {
+  const X = linesOf(input), labels = input.labels || { home: 'HOME', away: 'AWAY' }, mv = `${S.league} ${S.version}`;
+  if (LEAGUES[S.league].kind === 'hockey') {
+    if (!X.ml || !Number.isFinite(P.pHome)) return null;
+    const fairHome = noVig(X.ml.home, X.ml.away), d = P.pHome - fairHome;
+    if (!Number.isFinite(d) || Math.abs(d) < 0.005) return null;
+    const side = d > 0 ? 'home' : 'away';
+    return { market: 'ml', side, line: null, price: X.ml[side], label: `${labels[side]} ML`, mv,
+      our: Math.round(100 * (side === 'home' ? P.pHome : 1 - P.pHome)), fair: Math.round(100 * (side === 'home' ? fairHome : 1 - fairHome)) };
+  }
+  if (!X.spread || !Number.isFinite(P.margin)) return null;
+  const gapHome = P.margin + X.spread.home;
+  if (Math.abs(gapHome) < 0.05) return null;
+  const side = gapHome > 0 ? 'home' : 'away', line = side === 'home' ? X.spread.home : -X.spread.home;
+  return { market: 'spread', side, line, price: side === 'home' ? X.spread.homePrice : X.spread.awayPrice, label: `${labels[side]} ${fmtLine(line)}`, mv,
+    our: r1(side === 'home' ? P.margin : -P.margin), gap: r1(Math.abs(gapHome)) };
 }
 // P: the projection {margin (home), total, pHome, trust (the model's share of a win chance)}.
 export function pickFor(S, input, P) {
