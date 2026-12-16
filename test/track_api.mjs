@@ -190,5 +190,34 @@ console.log('current vs earlier models');
   ok(mine.total === mineAll.total && mine.set === '', 'My bets ignore the model split', { mine: mine.total, all: mineAll.total });
 }
 
+console.log('big-game calls (5.0)');
+{
+  const c1 = base({ event: '9301', start: now + 2 * H, asof: now - 60e3, mv: 'ncaab 7.1', why: 'Our number has Duke by 6, 1.5 points better for Duke than the line.' });
+  r = await call('/api/track/sync', { method: 'POST', body: { calls: [c1] } });
+  ok(r.status === 200 && r.data.calls === 1, 'takes a call', r.data);
+  let st = (await call('/api/track/stats?src=call&days=0')).data;
+  const crow = () => st.pending.find(x => x.id === 'c:ncaab:9301') || {};
+  ok(st.src === 'call' && crow().u === 1 && crow().tr == null && crow().mv === 'ncaab 7.1' && /Duke by 6/.test(crow().wy || ''), 'a call keeps its own record: one unit, no stars, its model and reason', crow());
+  await call('/api/track/sync', { method: 'POST', body: { calls: [{ ...c1, side: 'away', line: 4.5, label: 'UNC +4.5', asof: now }] } });
+  st = (await call('/api/track/stats?src=call&days=0')).data;
+  ok(crow().lb === 'UNC +4.5' && crow().sd === 'away', 'a newer call before the game replaces it (calls follow the line)', crow());
+  await call('/api/track/sync', { method: 'POST', body: { calls: [{ ...c1, label: 'OLD VIEW', asof: now - 10 * 60e3 }] } });
+  st = (await call('/api/track/stats?src=call&days=0')).data;
+  ok(crow().lb === 'UNC +4.5', 'an older view does not', crow());
+  r = await call('/api/track/sync', { method: 'POST', body: { calls: [base({ event: '9303', start: now - 3 * H, asof: now - 60e3 })] } });
+  ok(r.data.calls === 0, 'a call made after kickoff is refused', r.data);
+  const model = (await call('/api/track/stats?src=model&days=0')).data;
+  ok(![...(model.pending || []), ...(model.graded || [])].some(x => String(x.id).startsWith('c:')), 'calls stay out of the picks record');
+  const done = base({ league: 'nfl', event: '9302', start: now - 3 * H, asof: now - 4 * H, mv: 'nfl 3.3', label: 'BUF −3.5', line: -3.5 });
+  await call('/api/track/sync', { method: 'POST', body: { calls: [done] } });
+  const open = (await call('/api/track/open')).data;
+  ok((open.open || []).some(x => x.id === 'c:nfl:9302'), 'a started call is in the list to grade', (open.open || []).map(x => x.id));
+  r = await call('/api/track/grade', { method: 'POST', body: { grades: [{ id: 'c:nfl:9302', r: 'won', hs: 27, as: 20 }] } });
+  ok(r.data.graded === 1, 'a call is graded', r.data);
+  st = (await call('/api/track/stats?src=call&days=0')).data;
+  const g = (st.graded || []).find(x => x.id === 'c:nfl:9302') || {};
+  ok(g.r === 'won' && Math.abs(Number(g.net) - 100 / 110) < 0.01, 'and wins its unit at its price', g);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

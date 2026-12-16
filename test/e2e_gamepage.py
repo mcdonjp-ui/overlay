@@ -35,8 +35,13 @@ def check_game(pg, label, tab, abbr):
     if len(why) < 2: problems.append(f'{label} {tab}: only {len(why)} reasons')
     if len(lines) < 4: problems.append(f'{label} {tab}: only {len(lines)} line rows')
     if not any('Bet $' in l and ', win $' in l for l in lines): problems.append(f'{label} {tab}: lines show no dollars')
-    if 'Our pick' not in pick: problems.append(f'{label} {tab}: no pick card')
-    if pg.locator('.sheet .pick-card:not(.none)').count():
+    # 5.0: a big game without a star pick shows Overlay's call instead (its own card, no stake)
+    is_call = pg.locator('.sheet .pick-card.call').count() > 0
+    if is_call:
+        notes.append(f'{label} {tab}: call card: {pick[:90]!r}')
+        if 'Overlay’s call' not in pick or not re.search(r'Our number has|We give', pick): problems.append(f'{label} {tab}: call card says no call: {pick[:120]!r}')
+    elif 'Our pick' not in pick: problems.append(f'{label} {tab}: no pick card')
+    if pg.locator('.sheet .pick-card:not(.none):not(.call)').count():
         if not re.search(r'\$\d+(\.\d\d)? bet', pick): problems.append(f'{label} {tab}: pick shows no stake: {pick[:120]!r}')
         if 'to hit' not in pick: problems.append(f'{label} {tab}: pick shows no chance to hit')
     text = pg.locator('.sheet').inner_text()

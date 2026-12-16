@@ -76,7 +76,7 @@ with sync_playwright() as p:
                 else:
                     problems.append(f'{tab} sheet is missing sources {missing}')
             if not any('model' in h for h in head): problems.append(f'{tab} sheet does not name its model')
-            if pg.locator('.sheet .pick-card:not(.none)').count() and not agree: problems.append(f'{tab} pick does not say why it was made')
+            if pg.locator('.sheet .pick-card:not(.none):not(.call)').count() and not agree: problems.append(f'{tab} pick does not say why it was made')
             found = True
             pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
             break

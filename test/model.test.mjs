@@ -387,6 +387,15 @@ assert.equal(cf(cfOv(9), { postseason: true }).best.tier.key, 'lean', 'just unde
 assert.equal(cf(cfOv(3), { postseason: true }).best, null, 'under 3 points off: no pick');
 assert.equal(cf(null, { postseason: true }).best, null, 'without Overlay ratings (3.1 blend): no picks');
 assert.equal(M.projectGame({ league: 'ncaaf', labels, ratings: { home: { fpi: 10 }, away: { fpi: 4 } }, dk: M.espnDkLines(espnOdds(-6.5, -6.5, 52.5, 52.5, -250, 205, -240, 200)) }).best, null, 'no automatic favorite');
+// 5.0: the call: the side our number likes at the line, however small the gap (shown on big games).
+const dkC = M.espnDkLines(espnOdds(-3.5, -3.5, 45.5, 45.5, -170, 145, -170, 145));
+let cl = M.projectGame({ league: 'nfl', labels, tr: { home: 4, away: 0 }, dk: dkC }).call;
+assert.ok(cl && cl.market === 'spread' && cl.side === 'home' && cl.line === -3.5 && cl.label === 'H −3.5' && cl.mv === 'nfl 3.3' && cl.gap > 0 && cl.our > 3.5, 'our number past the line: the favorite ' + JSON.stringify(cl));
+cl = M.projectGame({ league: 'nfl', labels, tr: { home: 1, away: 0 }, dk: dkC }).call;
+assert.ok(cl && cl.side === 'away' && cl.line === 3.5 && cl.label === 'A +3.5' && cl.our < 3.5, 'short of the line: the underdog ' + JSON.stringify(cl));
+cl = M.projectGame({ league: 'nhl', labels, overlay: { home: 0.3, away: 0 }, dk: dkC }).call;
+assert.ok(cl && cl.market === 'ml' && cl.our > cl.fair && Number.isInteger(cl.our) && cl.label.endsWith(' ML'), 'hockey: the moneyline side our win chance likes more than the price ' + JSON.stringify(cl));
+assert.equal(M.projectGame({ league: 'nfl', labels, tr: { home: 4, away: 0 } }).call, null, 'no line: no call');
 ok('picks: our number against the line, then the patterns');
 
 // --- Overlay's own ratings
