@@ -1,15 +1,45 @@
-// College football model. The projection blends ESPN FPI (25%), TeamRankings' predictive rating
-// (50%) and DRatings' game projection (25%); each team's last five games of scoring add to the
-// totals. Weather moves the totals that don't already include it.
-// Picks: our number against DraftKings' spread, 5+ points apart a Lean and 7+ a Solid, tested on
-// the 2026 season against DraftKings' opening lines. Smaller gaps lost. No market pattern held up.
+// College football model 4.0 (Dec 2026): 80% Overlay's own rating, 20% TeamRankings.
+//   Overlay's rating (ratings.js solveMargins with CFB_RATE) is every FBS team's scoring margins this
+//   season against FBS teams (bowls included), adjusted for the opponent and 3 points of home field,
+//   starting from 70% of last season's final rating worth three games (NCAAF_PRIOR). DRatings and
+//   each team's last five games give the total. Injuries move Overlay and TeamRankings.
+// Picks: bowls only (James's call, Dec 2026), ★ when our number is 3 to 7 points off DraftKings'
+// spread; 7+ off is no pick (those lost: the line knows about players opting out). In the regular season no rule held up, so it shows the number without a pick until it's
+// retested before 2027 (see research/bt_ncaaf.js).
+// Tested on the 2023, 2024 and 2025 bowls (the opening lines ESPN keeps: DraftKings and ESPN BET),
+// with each team's rating from the games before the bowl:
+//   - 3+ points off: 33-31 at the opening line, 37-36 at the close. 3-7 off: 28-22 and 27-20;
+//     7+ off: 5-9 and 10-16 (players opting out or transferring, which the line knows).
+//   - College Football Playoff games, where teams play at full strength: 7-2 at 3+ (both lines).
+//   - The regular season (2024-26, from October): every gap about even, for this rating and
+//     TeamRankings alike; the final-score miss is 15.6 points vs the closing line's 15.2.
+// Without Overlay's rating the page falls back to 3.1's blend (TeamRankings 50%, ESPN FPI and
+// DRatings 25% each) and makes no picks.
 import { registerModel } from '../model.js';
+import { CFB_RATE } from '../ratings.js';
+
+// Overlay's final 2025 ratings (points better than an average FBS team on a neutral field, ESPN
+// team ids): the start of 2026. Next season starts from scratch until this is refreshed.
+export const NCAAF_PRIOR = { season: 2025, teams: {
+  2: 8.9, 5: -15.8, 6: -12.3, 8: 4.6, 9: 6, 12: 12, 16: -8.1, 21: 4.4, 23: -14.2, 24: -4.1, 25: -3.7, 26: -2.2,
+  30: 18.8, 36: -12.2, 38: -4.7, 41: -5.2, 48: -13.2, 52: 9.9, 55: -10.1, 57: 5.2, 58: 13.2, 59: 6.2, 61: 19.7, 62: -2.1,
+  66: 7.2, 68: 4.4, 77: 5.3, 84: 37.1, 87: 27.9, 96: 2.6, 97: 10, 98: -6.4, 99: 7.7, 103: -8.5, 113: -35, 120: -0.6,
+  127: 1.6, 130: 14.2, 135: 0.5, 142: 11.3, 145: 19.2, 150: 6.3, 151: 6.4, 152: 7, 153: -8.4, 154: 4.2, 158: 5.8, 164: 1.6,
+  166: -16.4, 167: 1.1, 183: -11.9, 189: -14.8, 193: -6.7, 194: 29.5, 195: -2.6, 197: -15.3, 201: 16.1, 202: -14.1, 204: -13.6, 213: 15.7,
+  218: -7.8, 221: 9, 228: 6.9, 235: 2.7, 238: 18.5, 239: 1, 242: -19.2, 245: 18.2, 248: 4.8, 249: 12, 251: 14.8, 252: 15.6,
+  254: 23, 256: 12.8, 258: 10.3, 259: -3.7, 264: 17.4, 265: 5.3, 275: 3.2, 276: -8, 277: -5.2, 278: -2.2, 290: -12.2, 295: 6,
+  309: -12.8, 324: -16.5, 326: -2.3, 328: -1.3, 333: 18, 338: -5.4, 344: 2.1, 349: 0, 356: 11.9, 2005: -6.7, 2006: -20.9, 2026: -14.7,
+  2032: -11.6, 2050: -20.5, 2084: -15, 2116: -2.7, 2117: -11.3, 2132: 2.4, 2199: -13.9, 2226: -13.9, 2229: -12, 2247: -21.1, 2294: 19.6, 2305: 3.5,
+  2306: 7.9, 2309: -18.8, 2335: -10.2, 2348: -4.6, 2390: 25.3, 2393: -17.2, 2426: 1.6, 2429: -22.9, 2433: -23.1, 2439: 0.8, 2440: -12.2, 2459: -15,
+  2483: 27.7, 2509: -2.9, 2534: -26.7, 2567: 12.3, 2572: -9.5, 2579: 6.2, 2623: -12, 2628: 8.8, 2633: 10.8, 2636: 3.1, 2638: -18.7, 2641: 27.6,
+  2649: 5.9, 2653: -7.9, 2655: 3.9, 2711: -0.8, 2751: -10.6,
+} };
 
 registerModel({
-  league: 'ncaaf', version: '3.1', label: 'College football model',
-  sources: ['TeamRankings', 'ESPN FPI', 'DRatings', 'Last five games'],
+  league: 'ncaaf', version: '4.0', label: 'College football model',
+  sources: ['Overlay ratings', 'TeamRankings', 'DRatings', 'Last five games'],
   edge: {
-    spread: [{ lean: 5, solid: 7, rec: { lean: [45, 36], solid: [38, 24] }, about: '' }],
+    spread: [{ lean: 3, max: 7, solid: null, rec: { lean: [28, 22] }, about: 'in bowl games' }],
   },
   angles: [],
   project(I, { L, hfa, wAdj, injH, injA }) {
@@ -25,6 +55,14 @@ registerModel({
     }
     const rh = I.recent?.home, ra = I.recent?.away, lg = L.lgFallback;
     if (rh && ra) parts.push({ key: 'recent', label: 'Last five games', total: (rh.off + ra.def - lg) + (ra.off + rh.def - lg) + wAdj });
-    return { parts };
+    // 4.0: with Overlay's rating the number is Overlay 80% and TeamRankings 20%; DRatings and the
+    // last five games only give the total. Picks only in bowls (postseason).
+    const O = I.overlay;
+    if (O && Number.isFinite(O.home) && Number.isFinite(O.away)) {
+      const ov = { key: 'overlay', label: 'Overlay ratings', margin: O.home - O.away + (I.neutral ? 0 : CFB_RATE.hfa) + inj, w: 8 };
+      const keep = parts.filter(x => x.key === 'tr' || x.key === 'recent').concat(parts.filter(x => x.key === 'dr' && Number.isFinite(x.total)).map(x => ({ key: 'dr', label: x.label, total: x.total, w: x.w })));
+      return { parts: [ov, ...keep], pickable: !!I.postseason };
+    }
+    return { parts, pickable: false };
   },
 });
