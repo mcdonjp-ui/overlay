@@ -13,7 +13,7 @@
 
 /*__ASSETS__*/
 
-const VERSION = '4.9.0';
+const VERSION = '5.0.0';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const PROMPT_VERSION = 'p7';
 
@@ -762,10 +762,11 @@ function cleanPick(p, src) {
   const tier = ['strong', 'solid', 'lean', 'pass'].includes(p.tier) ? p.tier : null;
   let units;
   if (src === 'model') { units = TIER_UNITS[tier]; if (units == null || (tier === 'pass' && !(numOr(p.edge) > 0))) return null; }
+  else if (src === 'call') units = 1; // 5.0: Overlay's call on a big game, counted at one unit
   else { units = numOr(p.units, TIER_UNITS[tier] || 1); if (!(units > 0 && units <= 100)) return null; }
   const conf = numOr(p.conf);
   return {
-    id: src === 'model' ? `m:${league}:${event}` : `u:${league}:${event}:${market}:${side}`,
+    id: src === 'model' ? `m:${league}:${event}` : src === 'call' ? `c:${league}:${event}` : `u:${league}:${event}:${market}:${side}`,
     league, event, start: Math.round(start), slate,
     home: clipS(p.home, 12) || 'HOME', away: clipS(p.away, 12) || 'AWAY',
     homeName: clipS(p.homeName, 60), awayName: clipS(p.awayName, 60),
@@ -773,7 +774,7 @@ function cleanPick(p, src) {
     conf: conf == null ? null : Math.max(0, Math.min(99, Math.round(conf))), tier,
     units: Math.round(units * 100) / 100, p: r4(numOr(p.p)), edge: r4(numOr(p.edge)), asof: Math.round(asof),
     mv: /^[a-z]{2,6} \d{1,2}\.\d{1,2}$/.test(String(p.mv || '')) ? String(p.mv) : null,
-    why: src === 'model' ? clipS(p.why, 320) || null : null,
+    why: src === 'model' || src === 'call' ? clipS(p.why, 320) || null : null,
   };
 }
 const PICK_COLS = 'id, src, league, event_id, start_ts, slate, home, away, home_name, away_name, market, side, line, price, label, conf, tier, units, model_p, edge, active, asof_ts, created_ts';
@@ -805,6 +806,16 @@ const SQL_UPSERT_MODEL = `INSERT INTO picks (${PICK_COLS}, model_v, why)
     model_v = excluded.model_v, why = excluded.why, close_line = NULL, close_price = NULL, close_ts = NULL
   WHERE picks.result IS NULL AND excluded.asof_ts >= picks.asof_ts
     AND (picks.active = 0 OR picks.tier IS NULL OR picks.tier = 'pass' OR COALESCE(picks.model_v, '') <> COALESCE(excluded.model_v, ''))`;
+// 5.0: Overlay's calls on big games. Unlike picks, a call follows the line until the game starts:
+// the newest one a page sends before kickoff is the one graded.
+const SQL_UPSERT_CALL = `INSERT INTO picks (${PICK_COLS}, model_v, why)
+  SELECT ${JX('id')}, 'call', ${JX('league')}, ${JX('event')}, ${JX('start')}, ${JX('slate')}, ${JX('home')}, ${JX('away')}, ${JX('homeName')}, ${JX('awayName')},
+    ${JX('market')}, ${JX('side')}, ${JX('line')}, ${JX('price')}, ${JX('label')}, ${JX('conf')}, NULL, ${JX('units')}, ${JX('p')}, ${JX('edge')}, 1, ${JX('asof')}, ?2, ${JX('mv')}, ${JX('why')}
+  FROM json_each(?1) WHERE 1
+  ON CONFLICT(id) DO UPDATE SET start_ts = excluded.start_ts, slate = excluded.slate, market = excluded.market, side = excluded.side,
+    line = excluded.line, price = excluded.price, label = excluded.label, conf = excluded.conf, model_p = excluded.model_p, edge = excluded.edge,
+    active = 1, asof_ts = excluded.asof_ts, model_v = excluded.model_v, why = excluded.why
+  WHERE picks.result IS NULL AND picks.src = 'call' AND excluded.asof_ts >= picks.asof_ts`;
 // A game the current model version doesn't pick: an older version's pick for it is retired
 // before the game (4.0.0's switch; picks from the current version are never withdrawn).
 const SQL_RETIRE = `UPDATE picks SET active = 0
@@ -908,7 +919,7 @@ async function track(request, url, env, ctx) {
   const p = url.pathname, m = request.method, now = Date.now();
 
   if (p === '/api/track/stats' && m === 'GET') {
-    const src = url.searchParams.get('src') === 'mine' ? 'mine' : 'model';
+    const src = ['mine', 'call'].includes(url.searchParams.get('src')) ? url.searchParams.get('src') : 'model';
     const days = [7, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 0;
     const since = days ? now - days * 86400e3 : 0;
     // 4.1.2: Overlay's picks split by model: set=cur keeps picks from the sport models named in mv
@@ -962,6 +973,8 @@ async function track(request, url, env, ctx) {
     const picks = (Array.isArray(body.picks) ? body.picks : []).slice(0, 600).map(x => cleanPick(x, 'model'))
       .filter(x => x && x.asof <= x.start + 300000 && x.asof <= now + 60000);
     const lines = (Array.isArray(body.lines) ? body.lines : []).slice(0, 600).map(x => cleanLines(x, 'l')).filter(x => x && x.asof <= now + 60000);
+    const calls = (Array.isArray(body.calls) ? body.calls : []).slice(0, 600).map(x => cleanPick(x, 'call'))
+      .filter(x => x && x.asof <= x.start + 300000 && x.asof <= now + 60000);
     const retire = (Array.isArray(body.retire) ? body.retire : []).slice(0, 600)
       .map(x => ({ id: String((x && x.id) || ''), mv: String((x && x.mv) || '') }))
       .filter(x => /^m:[a-z]+:\d{1,16}$/.test(x.id) && /^[a-z]{2,6} \d{1,2}\.\d{1,2}$/.test(x.mv));
@@ -969,14 +982,15 @@ async function track(request, url, env, ctx) {
     if (retire.length) stmts.push(db.prepare(SQL_RETIRE).bind(JSON.stringify(retire), now));
     if (picks.length) stmts.push(db.prepare(SQL_UPSERT_MODEL).bind(JSON.stringify(picks), now));
     if (lines.length) stmts.push(db.prepare(SQL_CLOSE).bind(JSON.stringify(lines)));
+    if (calls.length) stmts.push(db.prepare(SQL_UPSERT_CALL).bind(JSON.stringify(calls), now));
     if (stmts.length) await db.batch(stmts);
-    return json({ ok: true, picks: picks.length, lines: lines.length, retired: retire.length });
+    return json({ ok: true, picks: picks.length, lines: lines.length, retired: retire.length, calls: calls.length });
   }
   if (p === '/api/track/grade') {
     const grades = (Array.isArray(body.grades) ? body.grades : []).slice(0, 600).map(g => ({
       id: String((g && g.id) || ''), r: String((g && g.r) || ''),
       hs: numOr(g && g.hs) == null ? null : Math.round(numOr(g.hs)), as: numOr(g && g.as) == null ? null : Math.round(numOr(g.as)),
-    })).filter(g => /^[mu]:[a-z]+:\d{1,16}(:[a-z]+:[a-z]+)?$/.test(g.id) && ['won', 'lost', 'push', 'void'].includes(g.r) && (g.r === 'void' || (g.hs != null && g.as != null)));
+    })).filter(g => /^[muc]:[a-z]+:\d{1,16}(:[a-z]+:[a-z]+)?$/.test(g.id) && ['won', 'lost', 'push', 'void'].includes(g.r) && (g.r === 'void' || (g.hs != null && g.as != null)));
     if (grades.length) await db.prepare(SQL_GRADE).bind(JSON.stringify(grades), now).run();
     // DraftKings' closing lines from the finals, for the closing-line record.
     const closes = (Array.isArray(body.grades) ? body.grades : []).slice(0, 600).map(x => cleanLines(x && x.cl ? { id: x.id, asof: now, cl: x.cl } : null, 'cl')).filter(Boolean);
