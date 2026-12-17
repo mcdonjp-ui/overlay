@@ -392,6 +392,11 @@ assert.ok(p && p.side === 'home' && p.tier.key === 'lean' && p.why.major, 'a bow
 p = nflAt(8, 1, { major: true }).best;
 assert.ok(p && p.side === 'home' && p.tier.key === 'lean' && p.why.major && !p.why.agree, 'NFL, TeamRankings on the other side, a major game: ★ on our side ' + JSON.stringify(p && p.why));
 assert.equal(nflAt(8, 6, { major: true }).best.tier.key, 'strong', 'a major game with its own stars keeps them');
+p = M.projectGame({ league: 'nfl', labels, overlay: { home: 2.9, away: 0 }, tr: { home: 2.9, away: 0 }, dk: dkW, major: true }).best; // ours and TeamRankings: H by 4.5, on the line
+assert.ok(p && p.side === 'away' && p.line === 4.5 && p.tier.key === 'lean' && p.why.major, 'on the line, sources on it too: the underdog at ★ ' + JSON.stringify(p && p.why));
+p = M.projectGame({ league: 'nfl', labels, overlay: { home: 3.3, away: 0 }, tr: { home: 2.5, away: 0 }, fpi: null, dk: dkW, major: true }).best; // ours 4.5 on the line; TeamRankings H by 4.1
+assert.ok(p && p.side === 'away' && p.why.major, "on the line: the side the sources like " + JSON.stringify(p && p.why));
+assert.equal(M.projectGame({ league: 'nfl', labels, overlay: { home: 2.9, away: 0 }, tr: { home: 2.9, away: 0 }, dk: dkW }).best, null, 'on the line and not major: no pick');
 assert.equal(nhlAt(-250, 205).best, null, 'not major: no pick');
 assert.equal(M.projectGame({ league: 'nhl', labels, lg: 3.05, ratings: hockey, trust: 0.7, overlay: { home: 0.5, away: 0 }, major: true, dk: M.espnDkLines(espnOdds(-1.5, -1.5, 6.5, 6.5, -250, 205, -250, 205)) }).best, null, 'major, but our side is a +205 hockey underdog: no pick');
 // the higher-star of two picks
