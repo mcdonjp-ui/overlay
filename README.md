@@ -1,4 +1,4 @@
-# Overlay — source (v5.1.0)
+# Overlay — source (v5.1.1)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -210,5 +210,13 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   with no totals pick retires the old one. Each device keeps the total's snapshot at ov:snap:…:t.
   Claude's breakdown is about the game's leading pick (more stars; the side on a tie) and can mention
   the other one (PROMPT_VERSION p8).
+- 5.1.1: every major game gets a pick (James): every NFL game, every bowl, playoff and tournament
+  game, college games between two ranked teams or with a ranked team within 10 points, and NBA and NHL
+  games on national TV (app.js isMajor, input.major). With no pick from the sport's rule, our number's
+  side at ★ (not a hockey underdog past +150). College Football Playoff games (ESPN's note on the
+  game, g.cfp) have no 7-point cutoff and are ★★ at 3+ points off (NCAAF 4.2; 7-2 in 2023-25).
+  College basketball 7.3: underdogs of +20 or more get no pattern star (as ★★★ they went 108-88 at the
+  open and 95-96 at the close), so the ladder is ★ 946-835, ★★ 258-193, ★★★ 92-48. Top picks opens on
+  Today (its filter key is now `picks`, so the old Top plays "All" doesn't carry over).
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
