@@ -1825,17 +1825,20 @@ function mkLabel(mk) {
 const fromLive = (mk, market) => !!(mk && mk.from && mk.from[market] === 'live');
 function bestOf(g) { return g.model ? g.model.best : null; }
 // 5.1.1: the games a weekend bettor watches always get a pick (models' picksFor, input.major): every
-// NFL game, every bowl, playoff and tournament game, college games between two ranked teams or with a
-// ranked team within 10 points, and NBA and NHL games on national TV.
-const NATIONAL_TV = { nba: ['ESPN', 'ABC', 'NBC', 'Peacock', 'Prime Video', 'NBA TV', 'TNT'], nhl: ['ESPN', 'ABC', 'TNT', 'TBS', 'truTV'] };
+// NFL game, every bowl, playoff and tournament game, every game on a national network (5.1.3, James:
+// "the games everyone is watching on national networks"), and college games between two ranked teams
+// or with a ranked team within 10 points.
+const COLLEGE_TV = ['ESPN', 'ESPN2', 'ABC', 'CBS', 'FOX', 'NBC', 'FS1', 'TNT', 'TBS', 'truTV'];
+const NATIONAL_TV = { nba: ['ESPN', 'ABC', 'NBC', 'Peacock', 'Prime Video', 'NBA TV', 'TNT'], nhl: ['ESPN', 'ABC', 'TNT', 'TBS', 'truTV'], ncaab: COLLEGE_TV, ncaaf: COLLEGE_TV };
 function isMajor(g) {
   if (g.league === 'nfl' || g.post) return true;
+  const tv = NATIONAL_TV[g.league];
+  if (tv && String(g.broadcast || '').split('/').some(x => tv.includes(x.trim()))) return true;
   if (g.league === 'ncaab' || g.league === 'ncaaf') {
     const sp = g.dk && g.dk.spread && Number.isFinite(g.dk.spread.home) ? Math.abs(g.dk.spread.home) : null;
     return !!(g.home.rank && g.away.rank) || (!!(g.home.rank || g.away.rank) && sp != null && sp <= 10);
   }
-  const tv = NATIONAL_TV[g.league];
-  return !!tv && String(g.broadcast || '').split('/').some(x => tv.includes(x.trim()));
+  return false;
 }
 function logo(t, size = 24) {
   const style = `--lg:${size}px`;
@@ -3382,7 +3385,7 @@ function howPicks() {
     <div class="how-sizes">${['lean', 'solid', 'strong'].map(lv).join('')}</div>
     <p class="menu-note">Bet sizes follow Your unit above.</p>
     <h4 class="how-h">Every major game gets a pick</h4>
-    <p>Every NFL game, every bowl and Playoff game, college games between two ranked teams (or with a ranked team within 10 points), and NBA and NHL games on national TV always get a pick. When the sources don’t agree on one, it’s our number’s side at ★.</p>
+    <p>The games everyone is watching always get a pick: every NFL game, every bowl and Playoff game, every game on a national network (ESPN, ABC, CBS, FOX, NBC, TNT and the like), and college games between ranked teams. When the sources don’t agree on one, it’s our number’s side at ★.</p>
     <h4 class="how-h">What earns ★★ and ★★★</h4>
     <div class="how-tbl-wrap"><table class="how-tbl"><thead><tr><th scope="col"><span class="vh">Sport</span></th><th scope="col">${lv('solid')}</th><th scope="col">${lv('strong')}</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="menu-note how-tbl-note">“Won 57% of 451” means picks like it won 57% of 451 past games we tested, against DraftKings’ early lines. ★ picks have been close to a coin flip (49–54%): the edge is in ★★ and ★★★. A few bets that lost in tests are left out even when the sources agree (unless it’s a major game): college basketball favorites less than 3 points off, bowl games 7+ points off, and hockey underdogs past +150. College basketball underdogs of +20 or more stay at ★.</p>
