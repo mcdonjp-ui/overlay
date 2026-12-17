@@ -117,6 +117,8 @@ with sync_playwright() as p:
         extra = pg.locator('.game .pk-x').count()
         notes.append(f'{lg}: {cnt} game cards, {picks} with a pick ({extra} with a second pick), {nodata} without a model')
         if pg.locator('.game .tier-call').count(): problems.append(f'[desktop] {lg}: a big-game call is still shown')
+        # 5.1.1: every NFL game is a major game, so every priced one has a pick
+        if lg == 'NFL' and pg.locator('.game .tier-none:text-is("No pick")').count(): problems.append('[desktop] NFL: a priced game shows no pick')
         if lg in ('NCAAF', 'NCAAB') and nodata:
             problems.append(f'[desktop] {lg}: {nodata} unmodeled games — power ratings not flowing')
         banner = pg.locator('.banner, .notice').all_inner_texts()
