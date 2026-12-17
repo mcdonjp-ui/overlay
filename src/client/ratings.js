@@ -232,6 +232,61 @@ export function solveNba(games, opt = {}, pts = g => [g.hs, g.as]) {
   return r;
 }
 
+// ---------------------------------------------------------------- totals (5.1)
+// Overlay's own totals: each team's points scored and allowed this season, both adjusted for the
+// opponent (home side +hfa/2 scored, away -hfa/2), starting from last season's (halved) worth k
+// games, recent games counting more when tau is set. A game's total is 2 x the league's points per
+// team + both offenses + both defenses. NFL: plain points, k 3, no recency (research: 13.97 points
+// off the final total over 21 seasons, against 13.35 for the closing line and 14.7 for unadjusted
+// season scoring); NBA: points with shooting luck out (NBA_RATE), k 6, tau 40.
+// games: [{date?, h, a, hs, as, neutral}]; opt: {prior: Map id -> [o, d] (already halved), k, hfa,
+// tau, floor, now}; pts(g) -> [home points, away points]. Returns {mu, O: Map, D: Map} or null.
+export const TOTALS_NFL = { k: 3, hfa: 1.7, tau: 0, floor: 1 };
+export const TOTALS_NBA = { k: 6, hfa: 2.2, tau: 40, floor: 0.3 };
+export function solveOffDef(games, opt = {}, pts = g => [g.hs, g.as]) {
+  const o = { k: 3, hfa: 0, tau: 0, floor: 1, iters: 40, ...opt };
+  const now = Number.isFinite(o.now) ? o.now : Date.now();
+  const X = new Map(), add = (t, x) => { if (!X.has(t)) X.set(t, []); X.get(t).push(x); };
+  let mu = 0, wsum = 0;
+  for (const g of games) {
+    if (!g || !Number.isFinite(g.hs) || !Number.isFinite(g.as)) continue;
+    const age = o.tau > 0 && g.date ? Math.max(0, (now - Date.parse(g.date)) / 864e5) : 0;
+    const w = o.tau > 0 ? o.floor + (1 - o.floor) * Math.exp(-age / o.tau) : 1;
+    const [ph, pa] = pts(g), e = g.neutral ? 0 : o.hfa / 2;
+    if (!Number.isFinite(ph) || !Number.isFinite(pa)) continue;
+    add(String(g.h), { opp: String(g.a), f: ph - e, a: pa + e, w });
+    add(String(g.a), { opp: String(g.h), f: pa + e, a: ph - e, w });
+    mu += w * (ph + pa); wsum += 2 * w;
+  }
+  if (!wsum) return null;
+  mu /= wsum;
+  const P = new Map();
+  for (const [t, v] of o.prior || []) if (Array.isArray(v) && v.every(Number.isFinite)) P.set(String(t), v);
+  for (const t of P.keys()) if (!X.has(t)) X.set(t, []);
+  const pr = t => P.get(t) || [0, 0];
+  const O = new Map(), D = new Map();
+  for (const t of X.keys()) { O.set(t, pr(t)[0]); D.set(t, pr(t)[1]); }
+  for (let it = 0; it < o.iters; it++) {
+    for (const [t, xs] of X) {
+      const [po, pd] = pr(t);
+      let so = o.k * po, sd = o.k * pd, n = o.k;
+      for (const x of xs) { so += x.w * (x.f - mu - D.get(x.opp)); sd += x.w * (x.a - mu - O.get(x.opp)); n += x.w; }
+      O.set(t, so / n); D.set(t, sd / n);
+    }
+    let mo = 0, md = 0;
+    for (const t of X.keys()) { mo += O.get(t); md += D.get(t); }
+    mo /= X.size; md /= X.size;
+    for (const t of X.keys()) { O.set(t, O.get(t) - mo); D.set(t, D.get(t) - md); }
+  }
+  return { mu, O, D };
+}
+// A game's total from solveOffDef's ratings (null when a team is missing).
+export function offDefTotal(R, h, a) {
+  if (!R || !R.O.has(String(h)) || !R.O.has(String(a))) return null;
+  h = String(h); a = String(a);
+  return 2 * R.mu + R.O.get(h) + R.D.get(a) + R.O.get(a) + R.D.get(h);
+}
+
 // ---------------------------------------------------------------- NHL (4.6)
 // Overlay's own NHL rating (research/bt_nhl.js): each team's goal margins this season, adjusted for
 // the opponent and home ice, recent games counting more, from half of last season's rating, with

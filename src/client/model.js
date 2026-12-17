@@ -3,7 +3,7 @@ import { missChance } from './injuries.js';
 // pick and confidence. Nothing here is random and nothing reads the clock.
 
 // Each sport's model has its own version (see src/client/models/). This is the shared core's.
-export const MODEL_VERSION = '5.0';
+export const MODEL_VERSION = '5.1';
 
 // hfa: home edge (points / goals). sigM / sigT: spread of game margins / totals around the
 // projection. k: games of regression toward the prior. keep: share of last season's
@@ -439,11 +439,20 @@ export function sportModel(league) { return SPORT_MODELS[league] || null; }
 export function ensemble(parts) {
   const avg = key => {
     let s = 0, w = 0;
-    for (const p of parts) { const v = p[key]; if (Number.isFinite(v)) { const k = Number.isFinite(p.w) ? p.w : 1; s += v * k; w += k; } }
+    // 5.1: a part can weight its total differently from its margin (wt; Overlay's totals rating).
+    for (const p of parts) { const v = p[key]; if (Number.isFinite(v)) { const k = key === 'total' && Number.isFinite(p.wt) ? p.wt : Number.isFinite(p.w) ? p.w : 1; s += v * k; w += k; } }
     return w > 0 ? s / w : null;
   };
   return { margin: avg('margin'), total: avg('total'),
     nSide: parts.filter(p => Number.isFinite(p.margin)).length, nTotal: parts.filter(p => Number.isFinite(p.total)).length };
+}
+// 5.1: the outside sources' own number: every source but Overlay's rating (and the checks a sport
+// keeps out of its number), each counted once. ★ needs it on the same side as ours.
+export function sourcesOf(parts, checks = []) {
+  const xs = [...parts.filter(p => p.key !== 'overlay'), ...checks];
+  const avg = k => { const v = xs.map(p => p[k]).filter(Number.isFinite); return v.length ? [v.reduce((a, b) => a + b, 0) / v.length, v.length] : [null, 0]; };
+  const [margin, nMargin] = avg('margin'), [total, nTotal] = avg('total');
+  return { margin, nMargin, total, nTotal, labels: xs.filter(p => Number.isFinite(p.margin) || Number.isFinite(p.total)).map(p => p.label) };
 }
 // Input quality grows with the number of independent sources behind the projection.
 export const qualityFor = (n, side) => (n <= 0 ? 0 : side ? Math.min(0.9, 0.74 + 0.04 * n) : Math.min(0.72, 0.5 + 0.06 * n));
@@ -492,6 +501,7 @@ export function projectGame(input) {
   const trust = Number.isFinite(input.trust) ? clamp(input.trust, 0, 1) : 1;
   const out = S.project(input, { L, hfa, injH, injA, wAdj }) || {};
   const parts = (out.parts || []).filter(p => Number.isFinite(p.margin) || Number.isFinite(p.total));
+  const checks = (out.checks || []).filter(p => Number.isFinite(p.margin) || Number.isFinite(p.total));
   const ens = ensemble(parts);
   if (ens.margin == null) return { ok: false, reason: 'no-ratings' };
   const margin = ens.margin;
@@ -502,9 +512,15 @@ export function projectGame(input) {
 
   // ---- outcome model
   let pHome, spreadProbs, totalProbs;
+  const src = sourcesOf(parts, checks);
   if (L.kind === 'hockey') {
     const dist = hockeyDist(Math.max(0.5, homePts), Math.max(0.5, awayPts));
     pHome = distProbs(dist, c => (c.m > 0 ? 1 : -1)).win;
+    // the sources' own win chance, on their margin (and total, else ours)
+    if (Number.isFinite(src.margin)) {
+      const st = Number.isFinite(src.total) ? src.total : total;
+      src.pHome = distProbs(hockeyDist(Math.max(0.5, (st + src.margin) / 2), Math.max(0.5, (st - src.margin) / 2)), c => (c.m > 0 ? 1 : -1)).win;
+    }
     spreadProbs = (side, line) => distProbs(dist, c => { const x = (side === 'home' ? c.m : -c.m) + line; return x > 0 ? 1 : x < 0 ? -1 : 0; });
     totalProbs = (side, line) => ens.total == null ? null : distProbs(dist, c => { const x = side === 'over' ? c.t - line : line - c.t; return x > 0 ? 1 : x < 0 ? -1 : 0; });
   } else {
@@ -519,8 +535,10 @@ export function projectGame(input) {
     margin: r1(margin), total: total != null && ens.total != null ? r1(total) : null,
     pHome, pAway: 1 - pHome,
     fairMl: { home: probToAm(pHome), away: probToAm(1 - pHome) },
-    fairSpreadHome: half(-margin), src: out.src || {}, pace: out.pace || null, trust, lgBase: out.lgBase ?? null, model,
+    fairSpreadHome: half(-margin), pace: out.pace || null, trust, lgBase: out.lgBase ?? null, model,
     parts: parts.map(p => ({ key: p.key, label: p.label, margin: Number.isFinite(p.margin) ? r1(p.margin) : null, total: Number.isFinite(p.total) ? r1(p.total) : null })),
+    checks: checks.map(p => ({ key: p.key, label: p.label, margin: Number.isFinite(p.margin) ? r1(p.margin) : null, total: Number.isFinite(p.total) ? r1(p.total) : null })),
+    src: { margin: Number.isFinite(src.margin) ? r1(src.margin) : null, total: Number.isFinite(src.total) ? r1(src.total) : null, n: src.nMargin },
     adj: { injHome: r1(injH), injAway: r1(injA), weather: wAdj, hfa },
   };
 
@@ -561,9 +579,9 @@ export function projectGame(input) {
     bets.total = { line: M.total.line, over: null, under: null, noModel: true };
   }
 
-  // ---- the pick (see pickFor)
-  const best = pickFor(S, input, { margin, total: proj.total, pHome, trust, pickable: out.pickable !== false, luckGap: out.luckGap });
-  return { ok: true, proj, bets, best, call: callFor(S, input, { margin, pHome }), model, quality: { side: qSide, total: qTotal },
+  // ---- the picks (see picksFor): best is the side (spread, or the moneyline in hockey), tot the total
+  const pk = picksFor(S, input, { margin, total: proj.total, pHome, trust, pickable: out.pickable !== false, luckGap: out.luckGap, src });
+  return { ok: true, proj, bets, best: pk.side, tot: pk.total, model, quality: { side: qSide, total: qTotal },
     winner: { side: pHome >= 0.5 ? 'home' : 'away', p: Math.max(pHome, 1 - pHome) } };
 }
 // The old way of picking, kept for reference and tests: grade each bet by model confidence and
@@ -658,26 +676,21 @@ function makePick(S, labels, b) {
     mv: `${S.league} ${S.version}`, basis: b.basis, why: b.why || null, angle: b.angle || null };
 }
 
-// ---------------------------------------------------------------- the pick (4.0)
-// A pick needs a reason that held up in testing on past DraftKings lines:
-//  1. Our number against the line. The blend of the sport's sources sits far enough from
-//     DraftKings' spread that picks like it beat DraftKings' early lines in past games (the
-//     sport's `edge.spread` rules carry their records). Those lines tend to move toward our
-//     number before the game, which is why a pick is locked at the line it first appears with.
-//     4.3: a rule can set separate cutoffs (and records) for underdogs and favorites ({dog, fav}).
-//  2. A market pattern with a long record (the sport's `angles`). One that backs a pick from the
-//     steps above on the same bet lifts it a grade. 4.7: it never picks on its own, in any sport
-//     (college basketball 7.0 started it).
+// ---------------------------------------------------------------- the picks (5.1)
+// Every game can have two picks, each worth 1 to 3 stars: a side (the spread; the moneyline in
+// hockey) and a total. The ladder is the same in every sport:
+//   ★   our number and the outside sources (sourcesOf) are on the same side of DraftKings' line;
+//   ★★  ...and a pattern that won in past seasons fits the bet;
+//   ★★★ ...and our number is far from the line.
+// What counts as a pattern and as "far" is each sport's own, from its tests (the sport model's
+// `stars.side` / `stars.total`, src/client/models/). A sport can also make a pick straight from a
+// pattern of its own (the NBA's shooting luck, the NFL's wind), and leaves out bets that lost in
+// testing. Picks are made against DraftKings' lines (what the tests used), else the consensus.
 // A sport's projection can say it isn't the tested model (pickable: false, e.g. its own ratings
-// failed to load); then nothing is picked from the number.
-//  1c. 4.4 (NBA): the shooting-luck fade. The projection's luckGap is how far taking shooting luck
-//     out of Overlay's rating moves the game toward the home side; at the sport's edge.luckFade.min
-//     or more, bet the side it moves toward at DraftKings' spread, at the smallest stake.
-//  0. 4.5 (NFL): wind. A forecast of edge.windUnder.min+ mph at kickoff outdoors is the under, ahead
-//     of everything else (input.wind: the forecast's average over the game's first four hours).
-// Favorites stay possible picks: a spread on a favorite like any other, and in hockey a moneyline
-// favorite when our win chance beats DraftKings' by the sport's margin. A moneyline is never Strong.
-const UP = { lean: 'solid', solid: 'strong', strong: 'strong' };
+// failed to load); then there are no picks.
+// Each rule gets the bet our number likes (c) and the game (x), and returns null (no pick) or
+// {n: stars, side?: a different side (a pattern pick), kind?, rec?: [won, lost] in tests, ...}.
+export const TIER_OF = ['pass', 'lean', 'solid', 'strong'];
 const shrunk = rec => (rec[0] + 50) / (rec[0] + rec[1] + 100);
 // The game's month and day on the US East Coast ("12-07"), for rules that only hold part of a season.
 export const monthDay = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t - 5 * 3600e3).toISOString().slice(5, 10) : null; };
@@ -696,93 +709,94 @@ export function linesOf(input) {
   else if (M && M.ml && M.ml.home && M.ml.away) out.ml = { home: M.ml.home.price, away: M.ml.away.price };
   return out;
 }
-// 5.0: the call, for every game (the page shows and tracks it for the big games): the side our
-// number likes at DraftKings' line (the consensus without one), however small the gap. Spread
-// sports: our margin against the spread. Hockey: the moneyline side our win chance likes more than
-// the price does. No call when our number sits right on the line.
-export function callFor(S, input, P) {
-  const X = linesOf(input), labels = input.labels || { home: 'HOME', away: 'AWAY' }, mv = `${S.league} ${S.version}`;
-  if (LEAGUES[S.league].kind === 'hockey') {
-    if (!X.ml || !Number.isFinite(P.pHome)) return null;
+// The side our number likes, against the spread (or, in hockey, the moneyline).
+function sideBet(L, X, P) {
+  if (L.kind === 'hockey') {
+    if (!X.ml || !Number.isFinite(P.pHome) || X.ml.home === X.ml.away) return null;
     const fairHome = noVig(X.ml.home, X.ml.away), d = P.pHome - fairHome;
     if (!Number.isFinite(d) || Math.abs(d) < 0.005) return null;
-    const side = d > 0 ? 'home' : 'away';
-    return { market: 'ml', side, line: null, price: X.ml[side], label: `${labels[side]} ML`, mv,
-      our: Math.round(100 * (side === 'home' ? P.pHome : 1 - P.pHome)), fair: Math.round(100 * (side === 'home' ? fairHome : 1 - fairHome)) };
+    const side = d > 0 ? 'home' : 'away', other = side === 'home' ? 'away' : 'home', fair = side === 'home' ? fairHome : 1 - fairHome;
+    const ps = Number.isFinite(P.src && P.src.pHome) ? (side === 'home' ? P.src.pHome : 1 - P.src.pHome) : null;
+    return { market: 'ml', side, price: X.ml[side], isFav: X.ml[side] < X.ml[other], our: side === 'home' ? P.pHome : 1 - P.pHome, fair, gap: Math.abs(d),
+      srcP: ps, agree: ps != null && ps > fair };
   }
   if (!X.spread || !Number.isFinite(P.margin)) return null;
   const gapHome = P.margin + X.spread.home;
   if (Math.abs(gapHome) < 0.05) return null;
   const side = gapHome > 0 ? 'home' : 'away', line = side === 'home' ? X.spread.home : -X.spread.home;
-  return { market: 'spread', side, line, price: side === 'home' ? X.spread.homePrice : X.spread.awayPrice, label: `${labels[side]} ${fmtLine(line)}`, mv,
-    our: r1(side === 'home' ? P.margin : -P.margin), gap: r1(Math.abs(gapHome)) };
+  const sm = P.src ? P.src.margin : null, sg = Number.isFinite(sm) ? sm + X.spread.home : null;
+  return { market: 'spread', side, line, gap: Math.abs(gapHome), isDog: line > 0, isFav: line < 0, our: side === 'home' ? P.margin : -P.margin,
+    srcOur: Number.isFinite(sm) ? (side === 'home' ? sm : -sm) : null, agree: sg != null && Math.abs(sg) >= 0.05 && Math.sign(sg) === Math.sign(gapHome) };
 }
-// P: the projection {margin (home), total, pHome, trust (the model's share of a win chance)}.
+// The over or under our total likes.
+function totalBet(X, P) {
+  if (!X.total || !Number.isFinite(P.total)) return null;
+  const d = P.total - X.total.line;
+  if (Math.abs(d) < 0.05) return null;
+  const st = P.src ? P.src.total : null, sd = Number.isFinite(st) ? st - X.total.line : null;
+  return { market: 'total', side: d > 0 ? 'over' : 'under', line: X.total.line, gap: Math.abs(d), our: P.total, srcOur: Number.isFinite(st) ? st : null,
+    agree: sd != null && Math.abs(sd) >= 0.05 && Math.sign(sd) === Math.sign(d) };
+}
+// P: the projection {margin (home), total, pHome, trust (the model's share of a win chance),
+// pickable, luckGap, src (sourcesOf, with pHome in hockey)}. Returns {side, total}, each a pick or null.
+export function picksFor(S, input, P) {
+  const out = { side: null, total: null };
+  if (!S || !S.stars || P.pickable === false) return out;
+  const labels = input.labels || { home: 'HOME', away: 'AWAY' }, L = LEAGUES[S.league], X = linesOf(input);
+  const tr = Number.isFinite(P.trust) ? clamp(P.trust, 0, 1) : 1, x = { input, P, X, post: !!input.postseason, md: monthDay(input.date) };
+  const ourSide = side => (side === 'home' ? P.margin : -P.margin);
+  // ---- the side
+  const c = sideBet(L, X, P), r = S.stars.side ? S.stars.side(c, x) : null;
+  if (r && r.n >= 1) {
+    const side = r.side || (c && c.side);
+    if (L.kind === 'hockey' && X.ml && side) {
+      const other = side === 'home' ? 'away' : 'home', price = X.ml[side], fair = noVig(price, X.ml[other]), pm = side === 'home' ? P.pHome : 1 - P.pHome;
+      out.side = makePick(S, labels, { market: 'ml', side, line: null, price, p: tr * pm + (1 - tr) * fair, pModel: pm, pFair: fair, tier: TIER_OF[Math.min(3, r.n)], basis: 'number',
+        why: { kind: 'ml', n: r.n, our: Math.round(pm * 100), fair: Math.round(fair * 100), line: Math.round(fair * 100), gap: Math.round(100 * (pm - fair)), agree: !!(c && c.agree),
+          src: c && c.srcP != null ? Math.round(c.srcP * 100) : null, pattern: r.pattern || null, rec: r.rec || null, roi: r.roi ?? null, note: r.note || '', about: r.about || '' } });
+    } else if (X.spread && side) {
+      const line = side === 'home' ? X.spread.home : -X.spread.home;
+      const price = side === 'home' ? X.spread.homePrice : X.spread.awayPrice, other = side === 'home' ? X.spread.awayPrice : X.spread.homePrice, fair = noVig(price, other);
+      let p, pm;
+      if (r.kind === 'luck') { p = pm = shrunk(r.rec); }
+      else { const cp = coverProbs(ourSide(side), L.sigM, line); pm = cp.win + cp.lose > 0 ? cp.win / (cp.win + cp.lose) : 0.5; p = tr * pm + (1 - tr) * fair; }
+      const gap = r.kind === 'luck' ? r.gap : c ? c.gap : null;
+      out.side = makePick(S, labels, { market: 'spread', side, line, price, p, pModel: pm, pFair: fair, tier: TIER_OF[Math.min(3, r.n)], basis: 'number',
+        why: { kind: r.kind === 'luck' ? 'luck' : 'spread', n: r.n, our: r1(ourSide(side)), line, gap: gap != null ? r1(gap) : null, agree: !!(c && c.agree && c.side === side),
+          src: c && c.srcOur != null && c.side === side ? r1(c.srcOur) : null, pattern: r.pattern || null, far: !!r.far, rec: r.rec || null, note: r.note || '', about: r.about || '',
+          dog: line > 0 ? true : line < 0 ? false : null, cut: r.kind === 'luck' ? 1.5 : null } });
+    }
+  }
+  // ---- the total
+  const t = totalBet(X, P), rt = S.stars.total ? S.stars.total(t, x) : null;
+  if (rt && rt.n >= 1 && X.total) {
+    const side = rt.side || (t && t.side);
+    if (side) {
+      const price = side === 'over' ? X.total.overPrice : X.total.underPrice, other = side === 'over' ? X.total.underPrice : X.total.overPrice, fair = noVig(price, other);
+      let p, pm;
+      if (rt.kind === 'wind') { p = pm = shrunk(rt.rec); }
+      else {
+        const cp = coverProbs(side === 'over' ? P.total : -P.total, L.sigT, side === 'over' ? -X.total.line : X.total.line);
+        pm = cp.win + cp.lose > 0 ? cp.win / (cp.win + cp.lose) : 0.5; p = tr * pm + (1 - tr) * fair;
+      }
+      out.total = makePick(S, labels, { market: 'total', side, line: X.total.line, price, p, pModel: pm, pFair: fair, tier: TIER_OF[Math.min(3, rt.n)], basis: 'number',
+        why: { kind: rt.kind === 'wind' ? 'wind' : 'total', n: rt.n, our: Number.isFinite(P.total) ? r1(P.total) : null, line: X.total.line, gap: t ? r1(t.gap) : null,
+          agree: !!(t && t.agree && t.side === side), src: t && t.srcOur != null ? r1(t.srcOur) : null, pattern: rt.pattern || null, far: !!rt.far,
+          mph: rt.mph ?? null, cut: rt.cut ?? null, rec: rt.rec || null, note: rt.note || '', about: rt.about || '' } });
+    }
+  }
+  return out;
+}
+// 5.0's single pick, for code that wants one: the side, else the total, whichever has more stars.
 export function pickFor(S, input, P) {
-  const labels = input.labels || { home: 'HOME', away: 'AWAY' };
-  const E = (S && S.edge) || {}, X = linesOf(input), md = monthDay(input.date);
-  let best = null;
-  // 0. wind (sports with edge.windUnder): outdoors, with the forecast wind at kickoff at the rule's
-  //    mph or more and the game within its hours, the under at DraftKings' total. It comes first and
-  //    doesn't need our number to be off the line: wind cuts scoring more than totals allow for.
-  const WU = E.windUnder;
-  if (WU && X.total && input.outdoor !== false && Number.isFinite(input.wind) && input.wind >= WU.min
-    && Number.isFinite(input.hoursToStart) && input.hoursToStart <= WU.hours) {
-    const price = X.total.underPrice, rec = WU.rec, p = shrunk(rec);
-    best = makePick(S, labels, { market: 'total', side: 'under', line: X.total.line, price, p, pModel: p, pFair: noVig(price, X.total.overPrice), tier: 'lean', basis: 'number',
-      why: { kind: 'wind', mph: Math.round(input.wind), line: X.total.line, cut: WU.min, rec, about: WU.about || '' } });
-  }
-  // 1. our number against the spread
-  const rule = !best && X.spread && P.pickable !== false && ruleFor(E.spread, md);
-  if (rule && Number.isFinite(P.margin)) {
-    const gapHome = P.margin + X.spread.home; // above 0: the home side is worth more than its line
-    const side = gapHome > 0 ? 'home' : 'away', gap = Math.abs(gapHome);
-    const line = side === 'home' ? X.spread.home : -X.spread.home;
-    const R = (line > 0 ? rule.dog : rule.fav) || rule; // the underdog's or the favorite's cutoffs
-    // A side with no cutoffs makes no picks; lean: null with a solid cutoff means ★★ only (7.1 underdogs).
-    // max: no pick at that gap or more (4.9: college football bowls 7+ off, where the line knows about opt-outs).
-    const key = R.max != null && gap >= R.max ? null : R.solid != null && gap >= R.solid ? 'solid' : R.lean != null && gap >= R.lean ? 'lean' : null;
-    if (key) {
-      const rec = R.rec[key];
-      // Its win chance leans on our projection (the sport's model share, P.trust) over the price.
-      const price = side === 'home' ? X.spread.homePrice : X.spread.awayPrice, other = side === 'home' ? X.spread.awayPrice : X.spread.homePrice;
-      const L = LEAGUES[S.league], cp = coverProbs(side === 'home' ? P.margin : -P.margin, L.sigM, line);
-      const pm = cp.win + cp.lose > 0 ? cp.win / (cp.win + cp.lose) : 0.5, fair = noVig(price, other);
-      const tr = Number.isFinite(P.trust) ? clamp(P.trust, 0, 1) : 1;
-      best = makePick(S, labels, { market: 'spread', side, line, price, p: tr * pm + (1 - tr) * fair, pModel: pm, pFair: fair, tier: key, basis: 'number',
-        why: { kind: 'spread', our: r1(side === 'home' ? P.margin : -P.margin), line, gap: r1(gap), cut: key === 'solid' ? R.solid : R.lean, rec, about: rule.about || '', dog: rule.dog || rule.fav ? line > 0 : null } });
-    }
-  }
-  // 1b. a moneyline favorite our win chance backs (sports that allow it)
-  if (!best && P.pickable !== false && E.mlFav && X.ml && Number.isFinite(P.pHome) && X.ml.home !== X.ml.away) {
-    const side = X.ml.home < X.ml.away ? 'home' : 'away', price = X.ml[side];
-    if (price >= E.mlFav.lo && price <= E.mlFav.hi) {
-      const fair = noVig(price, X.ml[side === 'home' ? 'away' : 'home']), pm = side === 'home' ? P.pHome : 1 - P.pHome, gap = pm - fair;
-      const key = E.mlFav.solid != null && gap >= E.mlFav.solid ? 'solid' : gap >= E.mlFav.lean ? 'lean' : null;
-      const tr = Number.isFinite(P.trust) ? clamp(P.trust, 0, 1) : 1;
-      if (key) best = makePick(S, labels, { market: 'ml', side, line: null, price, p: tr * pm + (1 - tr) * fair, pModel: pm, pFair: fair, tier: key, basis: 'number',
-        why: { kind: 'ml', our: Math.round(pm * 100), line: Math.round(fair * 100), gap: Math.round(gap * 100), cut: Math.round(100 * (key === 'solid' ? E.mlFav.solid : E.mlFav.lean)), rec: E.mlFav.rec || null, roi: E.mlFav.roi ?? null, about: E.mlFav.about || '' } });
-    }
-  }
-  // 1c. the shooting-luck fade (sports with edge.luckFade)
-  if (!best && P.pickable !== false && E.luckFade && X.spread && Number.isFinite(P.luckGap) && Math.abs(P.luckGap) >= E.luckFade.min) {
-    const side = P.luckGap > 0 ? 'home' : 'away', line = side === 'home' ? X.spread.home : -X.spread.home;
-    const price = side === 'home' ? X.spread.homePrice : X.spread.awayPrice, other = side === 'home' ? X.spread.awayPrice : X.spread.homePrice;
-    const rec = E.luckFade.rec, p = shrunk(rec);
-    best = makePick(S, labels, { market: 'spread', side, line, price, p, pModel: p, pFair: noVig(price, other), tier: 'lean', basis: 'number',
-      why: { kind: 'luck', gap: r1(Math.abs(P.luckGap)), line, cut: E.luckFade.min, rec, about: E.luckFade.about || '' } });
-  }
-  // 2. patterns
-  const f = patternFor(S, input.dk, input.hoursToStart);
-  if (f) {
-    const { A, t } = f, cap = k => (t.market === 'ml' && k === 'strong' ? 'solid' : k);
-    if (best && t.market === best.market && t.side === best.side) {
-      best.tier = TIERS.find(x => x.key === cap(UP[best.tier.key]));
-      best.angle = angleOf(A);
-    }
-    // 4.7: in every sport a pattern only adds a star; it never picks on its own.
-  }
-  return best;
+  const { side, total } = picksFor(S, input, P);
+  if (!side || !total) return side || total;
+  return TIER_OF.indexOf(total.tier.key) > TIER_OF.indexOf(side.tier.key) ? total : side;
+}
+// The higher-star of two picks (the side on a tie).
+export function topPick(a, b) {
+  const rank = p => (p && p.tier ? TIER_OF.indexOf(p.tier.key) : -1);
+  return rank(b) > rank(a) ? b : a;
 }
 
 export function fmtLine(x) {
