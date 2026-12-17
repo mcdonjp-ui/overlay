@@ -1,4 +1,4 @@
-# Overlay — source (v5.0.1)
+# Overlay — source (v5.1.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -182,5 +182,33 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   The tests behind the ★ rules say big-game lines are the hardest to beat, so the calls' record is
   watched on its own. 5.0.1: a big game with a ★ pick is recorded under calls at that pick, so the
   calls' record is every big game's side exactly as the page shows it.
+- 5.1.0: one system, 1 to 3 stars (James: no separate calls, big games or top plays). Every game can
+  have a side pick (the spread; the moneyline in hockey) and a total pick, each rated the same way in
+  every sport (model.js picksFor; each sport's `stars.side` / `stars.total`):
+  ★ our number and the outside sources (model.js sourcesOf: every source but Overlay's rating, plus
+  the checks a sport keeps out of its number, one vote each) are on the same side of DraftKings' line;
+  ★★ plus a pattern that won in past seasons; ★★★ plus our number far off the line. Tested on past
+  seasons (research/bt_stars.js, research/bt_nfl_totals.mjs):
+  - College basketball 7.2: Torvik's T-Rank back as the third source (80/10/10; BPI and DRatings are
+    checks). Spread ★ underdogs any gap, favorites 3+ off (838-747); ★★ an underdog of +7.5 to +14 or
+    6+ off (258-193); ★★★ 3+ off too (200-136). Totals ★ agree; ★★ 4+ off (439-360); ★★★ 6+ (200-145).
+  - NFL 3.4: spread ★ agree, ★★ 2.5+, ★★★ 3.5+. Totals only in the wind: 9+ mph forecast is the under
+    at ★★; our own total 2+ under too is ★★★ (135-75 since 2006). The total is 80% Overlay's new totals
+    rating (ratings.js solveOffDef, NFL_TOT_PRIOR).
+  - NBA 4.2: spread ★ agree, ★★ the shooting-luck fade (255-207). Totals ★ agree, ★★ 4+ off (210-158),
+    from Overlay's luck-free offense and defense (solveOffDef with nbaLuckPoints, NBA_TOT_PRIOR). The
+    loader now drops the All-Star game (its teams play nobody else and its scores skewed totals).
+  - NHL 4.1: moneyline ★ when our win chance and the sources' both beat the price (underdogs to +150),
+    ★★ the favorite rule (34-21). No totals.
+  - College football 4.1: ★ agree all season; ★★ bowls 3 to 7 off (28-22); bowls 7+ off are no pick.
+    No totals.
+  - Without Overlay's own ratings no sport picks (pickable: false).
+  The first page is Top picks: every pick before its game, today by default, ★★★ first, then by start
+  time (a long ★ list stops at 25). Calls, Big games and the Tracker's calls tab are gone; old call rows
+  stay in D1 but aren't shown. The tracker keeps a game's total pick at m:<league>:<event>:total beside
+  the side at m:<league>:<event>; each locks on its own, closing lines reach both, and a newer model
+  with no totals pick retires the old one. Each device keeps the total's snapshot at ov:snap:…:t.
+  Claude's breakdown is about the game's leading pick (more stars; the side on a tie) and can mention
+  the other one (PROMPT_VERSION p8).
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
