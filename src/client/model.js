@@ -690,6 +690,9 @@ function makePick(S, labels, b) {
 // failed to load); then there are no picks.
 // Each rule gets the bet our number likes (c) and the game (x), and returns null (no pick) or
 // {n: stars, side?: a different side (a pattern pick), kind?, rec?: [won, lost] in tests, ...}.
+// 5.1.1: every major game gets a side pick (James: the weekend bettor's games always need one). When
+// the rule makes none, a major game (input.major, from the page: every NFL game, bowls and playoffs,
+// ranked matchups, national TV) gets our number's side at ★, except a hockey underdog past +150.
 export const TIER_OF = ['pass', 'lean', 'solid', 'strong'];
 const shrunk = rec => (rec[0] + 50) / (rec[0] + rec[1] + 100);
 // The game's month and day on the US East Coast ("12-07"), for rules that only hold part of a season.
@@ -746,13 +749,17 @@ export function picksFor(S, input, P) {
   const tr = Number.isFinite(P.trust) ? clamp(P.trust, 0, 1) : 1, x = { input, P, X, post: !!input.postseason, md: monthDay(input.date) };
   const ourSide = side => (side === 'home' ? P.margin : -P.margin);
   // ---- the side
-  const c = sideBet(L, X, P), r = S.stars.side ? S.stars.side(c, x) : null;
+  const c = sideBet(L, X, P);
+  let r = S.stars.side ? S.stars.side(c, x) : null;
+  if (!(r && r.n >= 1) && input.major && c && !(c.market === 'ml' && c.price > ML_DOG_MAX)) {
+    r = { n: 1, major: true, note: 'every major game gets a pick, even when the sources don’t agree' };
+  }
   if (r && r.n >= 1) {
     const side = r.side || (c && c.side);
     if (L.kind === 'hockey' && X.ml && side) {
       const other = side === 'home' ? 'away' : 'home', price = X.ml[side], fair = noVig(price, X.ml[other]), pm = side === 'home' ? P.pHome : 1 - P.pHome;
       out.side = makePick(S, labels, { market: 'ml', side, line: null, price, p: tr * pm + (1 - tr) * fair, pModel: pm, pFair: fair, tier: TIER_OF[Math.min(3, r.n)], basis: 'number',
-        why: { kind: 'ml', n: r.n, our: Math.round(pm * 100), fair: Math.round(fair * 100), line: Math.round(fair * 100), gap: Math.round(100 * (pm - fair)), agree: !!(c && c.agree),
+        why: { kind: 'ml', n: r.n, major: !!r.major, our: Math.round(pm * 100), fair: Math.round(fair * 100), line: Math.round(fair * 100), gap: Math.round(100 * (pm - fair)), agree: !!(c && c.agree),
           src: c && c.srcP != null ? Math.round(c.srcP * 100) : null, pattern: r.pattern || null, rec: r.rec || null, roi: r.roi ?? null, note: r.note || '', about: r.about || '' } });
     } else if (X.spread && side) {
       const line = side === 'home' ? X.spread.home : -X.spread.home;
@@ -762,7 +769,7 @@ export function picksFor(S, input, P) {
       else { const cp = coverProbs(ourSide(side), L.sigM, line); pm = cp.win + cp.lose > 0 ? cp.win / (cp.win + cp.lose) : 0.5; p = tr * pm + (1 - tr) * fair; }
       const gap = r.kind === 'luck' ? r.gap : c ? c.gap : null;
       out.side = makePick(S, labels, { market: 'spread', side, line, price, p, pModel: pm, pFair: fair, tier: TIER_OF[Math.min(3, r.n)], basis: 'number',
-        why: { kind: r.kind === 'luck' ? 'luck' : 'spread', n: r.n, our: r1(ourSide(side)), line, gap: gap != null ? r1(gap) : null, agree: !!(c && c.agree && c.side === side),
+        why: { kind: r.kind === 'luck' ? 'luck' : 'spread', n: r.n, major: !!r.major, our: r1(ourSide(side)), line, gap: gap != null ? r1(gap) : null, agree: !!(c && c.agree && c.side === side),
           src: c && c.srcOur != null && c.side === side ? r1(c.srcOur) : null, pattern: r.pattern || null, far: !!r.far, rec: r.rec || null, note: r.note || '', about: r.about || '',
           dog: line > 0 ? true : line < 0 ? false : null, cut: r.kind === 'luck' ? 1.5 : null } });
     }

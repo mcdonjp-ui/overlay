@@ -233,9 +233,11 @@ function parseEvent(ev, lk) {
   };
   const st = (ev.status && ev.status.type) || {};
   const w = ev.weather;
+  const note = ((c.notes || [])[0] || {}).headline || ''; // "College Football Playoff First Round Game", a bowl's name
   return {
     id: String(ev.id), league: lk, date: ev.date, state: st.state || 'pre', completed: !!st.completed,
     post: Number(ev.season && ev.season.type) === 3, // 4.9: bowls and playoffs
+    note, cfp: lk === 'ncaaf' && /college football playoff|\bcfp\b|national championship/i.test(note), // 5.1.1
     statusText: st.shortDetail || st.detail || st.description || '',
     neutral: !!c.neutralSite, venue: (c.venue && c.venue.fullName) || '',
     city: [c.venue && c.venue.address && c.venue.address.city, c.venue && c.venue.address && c.venue.address.state].filter(Boolean).join(', '),
@@ -1397,7 +1399,7 @@ function computeGame(g) {
     market: g.market, dk: g.dk, labels: { home: g.home.abbr, away: g.away.abbr },
     pace: g.league === 'ncaab' ? paceFor(raw.pace, g) : null,
     overlay: overlayFor(raw, g), date: g.date, hoursToStart: (Date.parse(g.date) - Date.now()) / 3600e3,
-    postseason: !!g.post,
+    postseason: !!g.post, cfp: !!g.cfp, major: isMajor(g),
   });
   g.inj = { home: injH, away: injA };
   g.model = res.ok ? res : null;
@@ -1588,13 +1590,14 @@ const PATTERN_TEXT = {
   gapTotal: 'Pattern: our total 4+ points off.',
   mlFav: 'Pattern: a −120 to −300 favorite we like by 4+ points.',
   bowl: 'Pattern: a bowl game 3 to 7 points off.',
+  cfp: 'Pattern: a Playoff game 3+ points off.',
 };
 const patternText = w => (w.pattern === 'gap' ? PATTERN_TEXT[w.kind === 'total' ? 'gapTotal' : 'gapSide'] : PATTERN_TEXT[w.pattern] || '');
 // What the stars stand for on a pick, short.
 function starsLine(b) {
   const w = b.why || {}, n = STARS[b.tier.key] || 0;
   if (w.kind === 'luck' || w.kind === 'wind') return '';
-  const bits = [w.agree ? 'our number and the outside sources agree' : '', w.pattern ? 'a winning pattern fits' : '', w.far ? 'our number is far off the line' : ''].filter(Boolean);
+  const bits = [w.agree ? 'our number and the outside sources agree' : w.major ? 'a major game, so it always gets a pick' : '', w.pattern ? 'a winning pattern fits' : '', w.far ? 'our number is far off the line' : ''].filter(Boolean);
   return bits.length ? `${'★'.repeat(n)}: ${bits.join(', ')}.` : '';
 }
 // Why Overlay made a pick, in plain words. Saved with the pick, so every device can show it.
@@ -1821,6 +1824,19 @@ function mkLabel(mk) {
 }
 const fromLive = (mk, market) => !!(mk && mk.from && mk.from[market] === 'live');
 function bestOf(g) { return g.model ? g.model.best : null; }
+// 5.1.1: the games a weekend bettor watches always get a pick (models' picksFor, input.major): every
+// NFL game, every bowl, playoff and tournament game, college games between two ranked teams or with a
+// ranked team within 10 points, and NBA and NHL games on national TV.
+const NATIONAL_TV = { nba: ['ESPN', 'ABC', 'NBC', 'Peacock', 'Prime Video', 'NBA TV', 'TNT'], nhl: ['ESPN', 'ABC', 'TNT', 'TBS', 'truTV'] };
+function isMajor(g) {
+  if (g.league === 'nfl' || g.post) return true;
+  if (g.league === 'ncaab' || g.league === 'ncaaf') {
+    const sp = g.dk && g.dk.spread && Number.isFinite(g.dk.spread.home) ? Math.abs(g.dk.spread.home) : null;
+    return !!(g.home.rank && g.away.rank) || (!!(g.home.rank || g.away.rank) && sp != null && sp <= 10);
+  }
+  const tv = NATIONAL_TV[g.league];
+  return !!tv && String(g.broadcast || '').split('/').some(x => tv.includes(x.trim()));
+}
 function logo(t, size = 24) {
   const style = `--lg:${size}px`;
   const c = hexRgb(t.color) || [110, 120, 140];
@@ -2615,7 +2631,7 @@ function topToday() {
   const t0 = dayStart(new Date()).getTime(), t1 = t0 + 86400e3;
   return topPicks().filter(e => { const t = Date.parse(e.g.date); return t >= t0 && t < t1; });
 }
-function topList() { return (S.filter.top || 'today') === 'all' ? topPicks() : topToday(); } // after the Today / All switch
+function topList() { return S.filter.picks === 'all' ? topPicks() : topToday(); } // after the Today / All switch (5.1.1: Today unless set)
 function heroGame() { const e = topList()[0]; return e ? e.g : null; }
 function renderMain() {
   const main = $('#main');
@@ -2639,7 +2655,7 @@ function bannersFor(lks) {
   return msgs.length ? `<div class="banner" role="status">${IC.alert}<div>${msgs.map(esc).join('<br>')}</div></div>` : '';
 }
 function topView() {
-  const filt = (S.filter.top || 'today') === 'all' ? 'all' : 'today';
+  const filt = S.filter.picks === 'all' ? 'all' : 'today';
   const all = topPicks(), list = topList();
   const live = allGames().filter(g => g.state === 'in');
   const ctrl = `<div class="seg" role="group" aria-label="Which picks"><button data-act="topfilter" data-f="today" aria-pressed="${filt === 'today'}">Today</button><button data-act="topfilter" data-f="all" aria-pressed="${filt === 'all'}">All</button></div>`;
@@ -3365,9 +3381,11 @@ function howPicks() {
     <p class="how-ex"><b>Example</b> DraftKings has the Bills −3. We have the Bills winning by 7, and TeamRankings and the other sources have them by 5. They agree, so it’s at least ★. Our number is 4 points off: 2.5+ won in past NFL seasons (★★) and 3.5+ won more (★★★). So it’s a ★★★ pick on the Bills −3.</p>
     <div class="how-sizes">${['lean', 'solid', 'strong'].map(lv).join('')}</div>
     <p class="menu-note">Bet sizes follow Your unit above.</p>
+    <h4 class="how-h">Every major game gets a pick</h4>
+    <p>Every NFL game, every bowl and Playoff game, college games between two ranked teams (or with a ranked team within 10 points), and NBA and NHL games on national TV always get a pick. When the sources don’t agree on one, it’s our number’s side at ★.</p>
     <h4 class="how-h">What earns ★★ and ★★★</h4>
     <div class="how-tbl-wrap"><table class="how-tbl"><thead><tr><th scope="col"><span class="vh">Sport</span></th><th scope="col">${lv('solid')}</th><th scope="col">${lv('strong')}</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="menu-note how-tbl-note">“Won 57% of 451” means picks like it won 57% of 451 past games we tested, against DraftKings’ early lines. ★ picks have been close to a coin flip (49–54%): the edge is in ★★ and ★★★. A few bets that lost in tests are left out even when the sources agree: college basketball favorites less than 3 points off, bowl games 7+ points off, and hockey underdogs past +150.</p>
+    <p class="menu-note how-tbl-note">“Won 57% of 451” means picks like it won 57% of 451 past games we tested, against DraftKings’ early lines. ★ picks have been close to a coin flip (49–54%): the edge is in ★★ and ★★★. A few bets that lost in tests are left out even when the sources agree (unless it’s a major game): college basketball favorites less than 3 points off, bowl games 7+ points off, and hockey underdogs past +150. College basketball underdogs of +20 or more stay at ★.</p>
     <h4 class="how-h">Totals</h4>
     <p>Totals picks come from our own totals rating for each team, built from the points it scores and allows, adjusted for who it played. College basketball and the NBA pick totals the same way as sides. NFL totals are picked only in the wind, because no team rating beat NFL totals in 21 seasons; wind did. Hockey and college football don’t get totals picks: nothing beat the line there.</p>
     <h4 class="how-h">Why the sports are different</h4>
@@ -3459,7 +3477,7 @@ document.addEventListener('click', e => {
   else if (act === 'accent') setAccent(el.dataset.accent);
   else if (act === 'unit') { LS.set('ov:unit', Number(el.dataset.v) || 5); renderMenu(); renderMain(); renderSheet(); }
   else if (act === 'filter') { S.filter[el.dataset.league] = el.dataset.f; LS.set('ov:filter', S.filter); renderMain(); }
-  else if (act === 'topfilter') { S.filter.top = el.dataset.f; LS.set('ov:filter', S.filter); renderMain(); heroAnalysis(); }
+  else if (act === 'topfilter') { S.filter.picks = el.dataset.f; LS.set('ov:filter', S.filter); renderMain(); heroAnalysis(); }
   else if (act === 'analysis') loadAnalysis(findGame(S.open), { force: el.dataset.force === '1' });
   else if (act === 'trk-src') { T.src = el.dataset.v === 'mine' ? 'mine' : 'model'; LS.set('ov:trk:src', T.src); renderMain(); }
   else if (act === 'trk-days') { T.days = Number(el.dataset.v) || 0; LS.set('ov:trk:days', T.days); renderMain(); }
