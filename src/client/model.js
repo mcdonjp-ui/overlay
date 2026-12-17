@@ -731,6 +731,15 @@ function sideBet(L, X, P) {
   return { market: 'spread', side, line, gap: Math.abs(gapHome), isDog: line > 0, isFav: line < 0, our: side === 'home' ? P.margin : -P.margin,
     srcOur: Number.isFinite(sm) ? (side === 'home' ? sm : -sm) : null, agree: sg != null && Math.abs(sg) >= 0.05 && Math.sign(sg) === Math.sign(gapHome) };
 }
+// 5.1.1: a major game where our number sits right on the spread still needs a side: the one the
+// outside sources like, else the underdog (taking the points).
+function onLine(L, X, P) {
+  if (L.kind === 'hockey' || !X.spread || !Number.isFinite(P.margin)) return null;
+  const sg = P.src && Number.isFinite(P.src.margin) ? P.src.margin + X.spread.home : 0;
+  const home = Math.abs(sg) >= 0.05 ? sg > 0 : X.spread.home > 0;
+  const side = home ? 'home' : 'away', line = home ? X.spread.home : -X.spread.home;
+  return { market: 'spread', side, line, gap: Math.abs(P.margin + X.spread.home), isDog: line > 0, isFav: line < 0, our: home ? P.margin : -P.margin, srcOur: null, agree: false };
+}
 // The over or under our total likes.
 function totalBet(X, P) {
   if (!X.total || !Number.isFinite(P.total)) return null;
@@ -749,10 +758,11 @@ export function picksFor(S, input, P) {
   const tr = Number.isFinite(P.trust) ? clamp(P.trust, 0, 1) : 1, x = { input, P, X, post: !!input.postseason, md: monthDay(input.date) };
   const ourSide = side => (side === 'home' ? P.margin : -P.margin);
   // ---- the side
-  const c = sideBet(L, X, P);
+  let c = sideBet(L, X, P);
   let r = S.stars.side ? S.stars.side(c, x) : null;
-  if (!(r && r.n >= 1) && input.major && c && !(c.market === 'ml' && c.price > ML_DOG_MAX)) {
-    r = { n: 1, major: true, note: 'every major game gets a pick, even when the sources don’t agree' };
+  if (!(r && r.n >= 1) && input.major) {
+    const cm = c || onLine(L, X, P);
+    if (cm && !(cm.market === 'ml' && cm.price > ML_DOG_MAX)) { c = cm; r = { n: 1, major: true, note: 'every major game gets a pick, even when the sources don’t agree' }; }
   }
   if (r && r.n >= 1) {
     const side = r.side || (c && c.side);
