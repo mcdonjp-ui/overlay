@@ -3,9 +3,12 @@
 //   season against FBS teams (bowls included), adjusted for the opponent and 3 points of home field,
 //   starting from 70% of last season's final rating worth three games (NCAAF_PRIOR). DRatings and
 //   each team's last five games give the total. Injuries move Overlay and TeamRankings.
-// Picks: bowls only (James's call, Dec 2026), ★ when our number is 3 to 7 points off DraftKings'
-// spread; 7+ off is no pick (those lost: the line knows about players opting out). In the regular season no rule held up, so it shows the number without a pick until it's
-// retested before 2027 (see research/bt_ncaaf.js).
+// Stars (5.1, model 4.1), against DraftKings' spread:
+//   ★ when our number and TeamRankings are on the same side (all season; in the regular season every
+//   gap was about even, for this rating and TeamRankings alike, so ★ is close to a coin flip).
+//   ★★ in bowl games 3 to 7 points off (James's call, Dec 2026); bowls 7+ off are no pick at all (those
+//   lost: the line knows about players opting out). No ★★★.
+//   No totals picks: neither our totals nor bowl unders beat the line.
 // Tested on the 2023, 2024 and 2025 bowls (the opening lines ESPN keeps: DraftKings and ESPN BET),
 // with each team's rating from the games before the bowl:
 //   - 3+ points off: 33-31 at the opening line, 37-36 at the close. 3-7 off: 28-22 and 27-20;
@@ -36,11 +39,20 @@ export const NCAAF_PRIOR = { season: 2025, teams: {
 } };
 
 registerModel({
-  league: 'ncaaf', version: '4.0', label: 'College football model',
+  league: 'ncaaf', version: '4.1', label: 'College football model',
   sources: ['Overlay ratings', 'TeamRankings', 'DRatings', 'Last five games'],
-  edge: {
-    spread: [{ lean: 3, max: 7, solid: null, rec: { lean: [28, 22] }, about: 'in bowl games' }],
+  stars: {
+    side(c, x) {
+      if (!c || c.market !== 'spread' || !c.agree) return null;
+      if (x.post && c.gap >= 7) return null;
+      const n = x.post && c.gap >= 3 ? 2 : 1;
+      return n === 2 ? { n, pattern: 'bowl', rec: [28, 22], about: 'in bowl games' } : { n, note: 'every gap was about even in regular-season tests' };
+    },
   },
+  // How picks (5.1): what earns ★★, with the test record.
+  how: [
+    { bet: 'Spread', two: 'bowl games 3 to 7 points off', rec2: [28, 22] },
+  ],
   angles: [],
   project(I, { L, hfa, wAdj, injH, injA }) {
     // 4.1: injuries (the season leaders above all) move every source but DRatings.
@@ -56,12 +68,12 @@ registerModel({
     const rh = I.recent?.home, ra = I.recent?.away, lg = L.lgFallback;
     if (rh && ra) parts.push({ key: 'recent', label: 'Last five games', total: (rh.off + ra.def - lg) + (ra.off + rh.def - lg) + wAdj });
     // 4.0: with Overlay's rating the number is Overlay 80% and TeamRankings 20%; DRatings and the
-    // last five games only give the total. Picks only in bowls (postseason).
+    // last five games only give the total.
     const O = I.overlay;
     if (O && Number.isFinite(O.home) && Number.isFinite(O.away)) {
       const ov = { key: 'overlay', label: 'Overlay ratings', margin: O.home - O.away + (I.neutral ? 0 : CFB_RATE.hfa) + inj, w: 8 };
       const keep = parts.filter(x => x.key === 'tr' || x.key === 'recent').concat(parts.filter(x => x.key === 'dr' && Number.isFinite(x.total)).map(x => ({ key: 'dr', label: x.label, total: x.total, w: x.w })));
-      return { parts: [ov, ...keep], pickable: !!I.postseason };
+      return { parts: [ov, ...keep] };
     }
     return { parts, pickable: false };
   },

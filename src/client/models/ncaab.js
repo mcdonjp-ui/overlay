@@ -1,52 +1,51 @@
-// College basketball model 7.1: 80% Overlay's own ratings, 20% TeamRankings.
+// College basketball model 7.2 (Dec 2026, 5.1's stars): 80% Overlay's own ratings, 10% TeamRankings,
+// 10% Bart Torvik's T-Rank.
 //   Overlay's ratings (ratings.js) are KenPom-style adjusted efficiency and tempo from every
 //   Division I game this season (Bart Torvik's game files), with shooting luck taken out: half of
 //   a team's hot or cold night from three and the free-throw line, against its own season rate,
-//   comes off its points. TeamRankings' predictive rating is the other 20%.
-// Picks (see pickFor in model.js), all season, against DraftKings' spread:
-//   - An underdog 6+ points better than its line is ★★. A favorite 3+ points better is ★.
-//   - Patterns no longer pick on their own; one that agrees with a pick adds a star.
-// Tested on four seasons against the opening lines (research/bt_box.js, research/bt_ncaab_old.js):
-// DraftKings' for 2023-24, 2025-26 and 2026-27 through Dec 14, ESPN BET's for 2024-25, games with
-// both ratings. Underdogs 6+ points off won 299-176 (132-68 in 2023-25, which 7.0 was never tuned
-// on), favorites 3+ won 125-102.
-// 7.1 (Dec 2026), from the two older seasons:
-//   - Underdogs 3 to 6 points off (7.0's ★) went 398-398, a coin flip that loses after the
-//     sportsbook's cut (52.7% over all four seasons), so they're no longer picks.
-//   - Torvik's day-by-day T-Rank (cbbdata, which stops after 2024-25) was less accurate than
-//     TeamRankings in every stretch and added nothing to the picks (80/10/10 598-513 vs 80/20
-//     600-518 at the open, 51.5% vs 52.1% at the close), so TeamRankings gets the whole 20%.
-//     KenPom is the same kind of rating, so it isn't worth paying for.
-// Without Overlay's ratings (its file failed to load) the page falls back to the 6.1 blend for
-// the projection but makes no picks.
-import { registerModel, r1, dogIn } from '../model.js';
+//   comes off its points. TeamRankings' predictive rating and Torvik's adjusted efficiency and
+//   tempo (barttorvik.com, the current season's T-Rank, read every six hours) are the other 20%.
+//   7.2 adds Torvik back as the third source: in the 2023-25 test (research/bt_ncaab_old.js) 80/10/10
+//   went 598-513 against the opening lines and 80/20 TeamRankings 600-518, so the number is as good
+//   with three sources. ESPN BPI and DRatings are checks: they count when we ask whether the outside
+//   sources agree, not in the number.
+// The total is Overlay's (with Torvik's at about 11%).
+// Stars (research/bt_stars.js), against DraftKings' opening lines, 2025-26 from December and 2026-27
+// to Dec 15:
+//   Spread: ★ when our number and the outside sources are on the same side: underdogs at any gap,
+//   favorites 3+ points off (favorites closer than that lost, about 47%). ★★ adds a pattern: an
+//   underdog of +7.5 to +14, or an underdog 6+ points better than its line. ★★★: a ★★ pick 3+ points
+//   off. Records: ★ 838-747, ★★ 258-193, ★★★ 200-136. Picks where the sources disagree went 47-48%.
+//   Total: ★ when our total and the sources' are on the same side of DraftKings' total; ★★ 4+ points
+//   off; ★★★ 6+. Records (Overlay's total alone): closer than 4 2456-2295, 4-6 off 439-360, 6+ 200-145.
+//   Both fade by tip-off: against the closing lines the totals were about 50% at every gap, so the
+//   earlier a pick locks, the better.
+import { registerModel, r1 } from '../model.js';
 import { projectEfficiency } from '../ratings.js';
 
 registerModel({
-  league: 'ncaab', version: '7.1', label: 'College basketball model',
-  sources: ['Overlay ratings', 'TeamRankings'],
-  edge: {
-    spread: [
-      // lean: null — underdogs have no ★ tier, only ★★ at 6+.
-      { dog: { lean: null, solid: 6, rec: { solid: [299, 176] } },
-        fav: { lean: 3, solid: null, rec: { lean: [125, 102] } }, about: '' },
-    ],
+  league: 'ncaab', version: '7.2', label: 'College basketball model',
+  sources: ['Overlay ratings', 'TeamRankings', 'Bart Torvik'],
+  stars: {
+    side(c) {
+      if (!c || c.market !== 'spread' || !c.agree || !(c.isDog || c.gap >= 3)) return null;
+      const mid = c.isDog && c.line >= 7.5 && c.line < 14.5, pat = mid || (c.isDog && c.gap >= 6);
+      const n = !pat ? 1 : c.gap >= 3 ? 3 : 2;
+      return { n, pattern: pat ? (mid ? 'midDog' : 'bigDog') : null, far: n === 3, rec: [null, [838, 747], [258, 193], [200, 136]][n],
+        about: "against DraftKings' opening lines" };
+    },
+    total(c) {
+      if (!c || !c.agree) return null;
+      const n = c.gap >= 6 ? 3 : c.gap >= 4 ? 2 : 1;
+      return { n, pattern: n >= 2 ? 'gap' : null, far: n === 3, rec: [null, [2456, 2295], [439, 360], [200, 145]][n], about: "against DraftKings' opening totals" };
+    },
   },
-  // Patterns add a star to a pick from our number on the same side. Records at DraftKings' closing
-  // numbers; roi: return per unit at those prices. late: checked only in the last 3 hours before
-  // tip-off ("unchanged since it opened" means little before that).
-  angles: [
-    { key: 'mid-dog-quiet', tier: 'strong', w: 164, l: 117, roi: 0.114, since: 'Dec 2025', late: 3,
-      name: 'Underdog +7.5 to +14, line unchanged since it opened',
-      plain: 'teams expected to lose by 7.5 to 14 points, when that expected margin had not changed since it was first set, stayed within it or won',
-      test: dk => dogIn(dk, 7.5, 14.5, { quiet: true }) },
-    { key: 'mid-dog', tier: 'solid', w: 395, l: 336, roi: 0.032, since: 'Dec 2025',
-      name: 'Underdog +7.5 to +14',
-      plain: 'teams expected to lose by 7.5 to 14 points stayed within that margin or won',
-      test: dk => dogIn(dk, 7.5, 14.5, { quiet: false }) },
-    // 7.0 dropped the quiet moneyline favorite (−120 to −300, 107-54 since Dec 2025): patterns only add a
-    // star to a pick from our number, and those are spreads, so it could never apply.
+  // How picks (5.1): what earns ★★ and ★★★, with the test records.
+  how: [
+    { bet: 'Spread', rec1: [838, 747], two: 'underdogs of +7.5 to +14, or 6+ points better than their line', rec2: [258, 193], three: '3+ points off', rec3: [200, 136] },
+    { bet: 'Total', rec1: [2456, 2295], two: '4+ points off', rec2: [439, 360], three: '6+ points off', rec3: [200, 145] },
   ],
+  angles: [],
   project(I, { L, hfa, injH, injA }) {
     // 4.1: injuries (each player by what he adds) move every source but DRatings, which has its own lineups.
     const parts = [], inj = injH - injA;
@@ -91,10 +90,14 @@ registerModel({
     if (I.dr && Number.isFinite(I.dr.homePts) && Number.isFinite(I.dr.awayPts)) {
       parts.push({ key: 'dr', label: 'DRatings', margin: I.dr.homePts - I.dr.awayPts, total: I.dr.homePts + I.dr.awayPts, w: 1 });
     }
-    // 7.1: with Overlay's ratings, the number is Overlay 80%, TeamRankings 20%. Without them it
-    // falls back to 6.1's blend (TeamRankings 4, BPI 1.5, Torvik 1.5, DRatings 1) and makes no
-    // picks, since that isn't the tested model.
-    if (parts.some(x => x.key === 'overlay')) return { parts: parts.filter(x => x.key === 'overlay' || x.key === 'tr').map(x => (x.key === 'tr' ? { ...x, w: 2 } : x)), pace, lgBase };
+    // Without Overlay's ratings it falls back to 6.1's blend (TeamRankings 4, BPI 1.5, Torvik 1.5,
+    // DRatings 1) and makes no picks, since that isn't the tested model.
+    // 7.2: with Overlay's ratings, Overlay 80%, TeamRankings 10%, Torvik 10%; BPI and DRatings are
+    // checks (the sources' agreement), not part of the number.
+    if (parts.some(x => x.key === 'overlay')) {
+      const keep = new Set(['overlay', 'tr', 'torvik']);
+      return { parts: parts.filter(x => keep.has(x.key)), checks: parts.filter(x => !keep.has(x.key)), pace, lgBase };
+    }
     const W6 = { tr: 4, bpi: 1.5, torvik: 1.5, dr: 1 };
     return { parts: parts.map(x => ({ ...x, w: W6[x.key] ?? x.w })), pace, lgBase, pickable: false };
   },
