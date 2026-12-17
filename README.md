@@ -1,4 +1,4 @@
-# Overlay — source (v5.1.1)
+# Overlay — source (v5.1.2)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -218,5 +218,7 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   College basketball 7.3: underdogs of +20 or more get no pattern star (as ★★★ they went 108-88 at the
   open and 95-96 at the close), so the ladder is ★ 946-835, ★★ 258-193, ★★★ 92-48. Top picks opens on
   Today (its filter key is now `picks`, so the old Top plays "All" doesn't carry over).
+  5.1.2: a major game where our number sits right on the spread gets the side the outside sources
+  like, else the underdog (model.js onLine), so it still has a pick.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
