@@ -98,11 +98,12 @@ with sync_playwright() as p:
         notes.append('hero breakdown headline: ' + pg.locator('.hero-play .hp-why h3').inner_text())
     except Exception:
         problems.append('[desktop] hero breakdown never arrived')
-    # 5.0: the big games, each with a star pick or Overlay's call, right under the plays
-    big = pg.locator('.sec:has(h2.sec-title:text-is("Big games")) .game')
-    notes.append(f'big games on Top plays: {big.count()}')
-    if not big.count(): problems.append('[desktop] Top plays has no Big games section')
-    elif big.locator('.tier-call').count() + big.locator('.pk-l').count() < big.count(): problems.append('[desktop] a big game on Top plays shows no pick or call')
+    # 5.1: Top picks: today's picks, sides and totals, ★★★ first; no Big games board or calls
+    if 'Top picks' not in pg.locator('h1.sec-title').first.inner_text(): problems.append('[desktop] the first page is not Top picks')
+    grp = pg.eval_on_selector_all('.grp-title .tier', 'els => els.map(e => e.textContent.length)')
+    notes.append(f'Top picks star groups: {grp}; totals picks listed: {pg.locator(".play .pk-l:has-text(\"Over \"), .play .pk-l:has-text(\"Under \")").count()}')
+    if grp != sorted(grp, reverse=True): problems.append(f'[desktop] Top picks groups are not ★★★ first: {grp}')
+    if pg.locator('.sec:has(h2.sec-title:text-is("Big games"))').count() or pg.locator('.tier-call').count(): problems.append('[desktop] big games or calls are still on the page')
     shot(pg, '02-top-dark.png')
     shot(pg, '02b-top-dark-full.png', full=True)
 
@@ -113,11 +114,9 @@ with sync_playwright() as p:
         cnt = pg.locator('.game').count()
         nodata = pg.locator('.game .nopick:has-text("Not enough rating")').count() + pg.locator('.game .nopick:has-text("Projection unavailable")').count()
         picks = pg.locator('.game .pk-l').count()
-        calls = pg.locator('.game .tier-call').count()
-        notes.append(f'{lg}: {cnt} game cards, {picks} with a pick or call ({calls} calls), {nodata} without a model')
-        # 5.0: every NFL game is a big game, so one without a star pick shows Overlay's call
-        if lg == 'NFL' and not calls: problems.append('[desktop] NFL: no big-game calls')
-        if lg == 'NFL' and pg.locator('.game .tier-none:text-is("No pick")').count(): problems.append('[desktop] NFL: a priced game shows no pick and no call')
+        extra = pg.locator('.game .pk-x').count()
+        notes.append(f'{lg}: {cnt} game cards, {picks} with a pick ({extra} with a second pick), {nodata} without a model')
+        if pg.locator('.game .tier-call').count(): problems.append(f'[desktop] {lg}: a big-game call is still shown')
         if lg in ('NCAAF', 'NCAAB') and nodata:
             problems.append(f'[desktop] {lg}: {nodata} unmodeled games — power ratings not flowing')
         banner = pg.locator('.banner, .notice').all_inner_texts()
@@ -177,7 +176,7 @@ with sync_playwright() as p:
     shot(pg, '06-menu.png')
     pg.click('[data-act=theme][data-theme=light]')
     pg.keyboard.press('Escape')
-    pg.click('.tab:has-text("Top plays")')
+    pg.click('.tab:has-text("Top picks")')
     pg.wait_for_timeout(300)
     shot(pg, '07-top-light.png')
     pg.click('.play >> nth=0')

@@ -109,15 +109,8 @@ with sync_playwright() as p:
     pg.locator('.trow.mine .res-pend').first.locator('xpath=ancestor::div[contains(@class,"trow")]').locator('.tr-x').click()
     pg.wait_for_timeout(1500)
     notes.append(f"after remove: {pg.locator('.trow.mine').count()} rows")
-    # 5.0: big-game calls have their own tab, logged while browsing
-    pg.click('[data-act=trk-src][data-v=call]'); pg.wait_for_timeout(1800)
-    ctext = pg.locator('main').inner_text()
-    crows = pg.locator('.trow').count()
-    notes.append(f'calls tab: {crows} rows')
-    if 'Big-game calls' not in ctext: problems.append('tracker has no Big-game calls tab')
-    if not crows and 'No calls graded yet' not in ctext: problems.append('calls tab shows neither calls nor its empty note')
-    if crows and pg.locator('.trow .tier').count(): problems.append('a call shows stars in the tracker')
-    shot(pg, 't4c-tracker-calls.png', full=True)
+    # 5.1: one record for Overlay's picks (sides and totals); the Big-game calls tab is gone
+    if pg.locator('[data-act=trk-src][data-v=call]').count() or 'Big-game calls' in pg.locator('main').inner_text(): problems.append('the Big-game calls tab is still there')
     # light theme
     pg.click('[data-act=menu]'); pg.click('[data-act=theme][data-theme=light]'); pg.keyboard.press('Escape')
     pg.click('[data-act=trk-src][data-v=model]'); pg.wait_for_timeout(900)

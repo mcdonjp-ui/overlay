@@ -28,20 +28,18 @@ def check_game(pg, label, tab, abbr):
     head = pg.locator('.sheet .call-head').inner_text()
     why = pg.locator('.sheet .call-why li').all_inner_texts()
     lines = pg.locator('.sheet .cl-row').all_inner_texts()
-    pick = pg.locator('.sheet .pick-card').inner_text()
+    pick = ' | '.join(pg.locator('.sheet .pick-card').all_inner_texts())
     folds = pg.locator('.sheet .fold').evaluate_all('els => els.map(e => [e.dataset.fold, e.open])')
     if label == 'desktop': notes.append({tab: {'head': head, 'why': why, 'lines': len(lines), 'pick': pick[:160].replace('\n', ' | '), 'folds': folds}})
     if not re.search(r'should win|coin flip', head): problems.append(f'{label} {tab}: odd headline {head!r}')
     if len(why) < 2: problems.append(f'{label} {tab}: only {len(why)} reasons')
     if len(lines) < 4: problems.append(f'{label} {tab}: only {len(lines)} line rows')
     if not any('Bet $' in l and ', win $' in l for l in lines): problems.append(f'{label} {tab}: lines show no dollars')
-    # 5.0: a big game without a star pick shows Overlay's call instead (its own card, no stake)
-    is_call = pg.locator('.sheet .pick-card.call').count() > 0
-    if is_call:
-        notes.append(f'{label} {tab}: call card: {pick[:90]!r}')
-        if 'Overlay’s call' not in pick or not re.search(r'Our number has|We give', pick): problems.append(f'{label} {tab}: call card says no call: {pick[:120]!r}')
-    elif 'Our pick' not in pick: problems.append(f'{label} {tab}: no pick card')
-    if pg.locator('.sheet .pick-card:not(.none):not(.call)').count():
+    # 5.1: a side pick and a total pick each get a card; no big-game calls
+    if not re.search(r'Our (side |total )?pick', pick): problems.append(f'{label} {tab}: no pick card')
+    if pg.locator('.sheet .pick-card.call').count(): problems.append(f'{label} {tab}: a big-game call card is still shown')
+    if pg.locator('.sheet .pick-card').count() == 2 and not ('Our side pick' in pick and 'Our total pick' in pick): problems.append(f'{label} {tab}: two cards without side / total titles')
+    if pg.locator('.sheet .pick-card:not(.none)').count():
         if not re.search(r'\$\d+(\.\d\d)? bet', pick): problems.append(f'{label} {tab}: pick shows no stake: {pick[:120]!r}')
         if 'to hit' not in pick: problems.append(f'{label} {tab}: pick shows no chance to hit')
     text = pg.locator('.sheet').inner_text()

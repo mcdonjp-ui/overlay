@@ -9,13 +9,12 @@ BASE = 'http://127.0.0.1:8787'
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'test/out'
 notes, problems = [], []
 JARGON = ['grade', 'graded', 'Beat the close', '0.5u', '1u', '2u', 'in testing', 'pts from', 'Lean', 'Solid', 'Strong', 'LEAN', 'SOLID', 'STRONG']
-NEED = ['Example', 'Bills −3', '★★ pick ($5)', 'How far off we need to be', 'won 55% of 40', 'won 56% of 50', '3–7 pts', 'skips games where our number is 7+ points off', 'College football only picks in bowl games',
-        'underdogs', 'favorites', 'won 63% of 475', 'won 55% of 227', 'College basketball favorites stay at ★ for now', 'College basketball underdogs need 6+ points',
-        'won 62% of 55', 'about $4.80 profit per $100', '★★★ only happens when a pattern adds a star to a ★★ pick', 'Why the sports are different',
-        'at least 53 of every 100', '2.5 points is a big gap', 'College football bowls are a toss-up', 'More stars need proof', 'hockey’s rule has a short record', 'Nothing beat the puck line or the totals',
-        'Patterns', 'Every big game gets Overlay’s call', 'every NFL game, every bowl and playoff game', 'shooting luck', 'won 56% of 480', 'The NBA is the sharpest', 'NBA picks come from shooting luck', 'In every sport, a pattern never makes a pick on its own',
-        'about $11 profit per $100', 'checked in the last 3 hours before the game', 'Locked picks', 'Line moved our way',
-        'wind unders', '9+ mph', 'won 58% of 169', 'NFL wind unders: when 9+ mph', 'Wind beats the NFL total', 'A few picks don’t need a gap at all']
+NEED = ['Example', 'Bills −3', 'a ★★★ pick on the Bills −3', 'What earns ★★ and ★★★', 'Our number and the outside sources agree on the bet', 'That, plus a pattern that won in past seasons',
+        'That, plus our number is far from DraftKings’ line', 'won 55% of 40', 'won 61% of 83', 'won 54% of 850', 'won 64% of 210', 'won 56% of 50', 'won 55% of 462', 'won 57% of 368',
+        'won 57% of 451', 'won 60% of 336', 'won 55% of 799', 'won 58% of 345', 'won 62% of 55', 'only in the wind', 'shooting luck', 'bowl games 3 to 7 points off',
+        'close to a coin flip', 'college basketball favorites less than 3 points off', 'bowl games 7+ points off', 'hockey underdogs past +150',
+        'Totals', 'NFL totals are picked only in the wind', 'Why the sports are different', '2.5 points is a big gap', 'The NBA is the sharpest', 'College football bowls are a toss-up',
+        'Hockey is its own thing', 'Earlier is better', 'The sources', 'Bart Torvik', 'TeamRankings', 'Locked picks', 'Line moved our way']
 
 
 def menu_block(pg):
@@ -35,7 +34,7 @@ with sync_playwright() as p:
         chips = pg.locator('.tier').all_inner_texts()
         words = [c for c in chips if re.search(r'lean|solid|strong', c, re.I)]
         if words: problems.append(f'{label}: level words on the page: {words[:3]}')
-        if not pg.locator('.play .tier.stars').count(): problems.append(f'{label}: no star chips on Top plays')
+        if not pg.locator('.play .tier.stars').count(): problems.append(f'{label}: no star chips on Top picks')
         blk = menu_block(pg)
         t = blk.inner_text()
         if label == 'desktop': notes.append(t)
@@ -46,11 +45,11 @@ with sync_playwright() as p:
         sizes = pg.locator('.menu .how-sizes').inner_text().replace('\n', ' ')
         if not re.search(r'★\s*\$2\.50.*★★\s*\$5.*★★★\s*\$10', sizes): problems.append(f'{label}: sizes {sizes!r}')
         trs = pg.locator('.menu .how-tbl tbody tr').count()
-        if trs != 7: problems.append(f'{label}: table has {trs} rows (5 sports, college basketball split into underdogs and favorites, NFL wind unders)')
-        pats = pg.locator('.menu .how-sub li').count()
-        if pats != 2: problems.append(f'{label}: {pats} pattern rows (4.7: college basketball only; patterns just add a star)')
-        xs = pg.locator('.menu .how-sub li > span:not(.how-lv)').evaluate_all('els => [...new Set(els.map(e => Math.round(e.getBoundingClientRect().left)))]')
-        if len(xs) != 1: problems.append(f'{label}: pattern text starts at {xs}')
+        if trs != 8: problems.append(f'{label}: table has {trs} rows (NFL, the NBA and college basketball each a spread and a total row, college football and the NHL one)')
+        lad = pg.locator('.menu .how-ladder li').count()
+        if lad != 3: problems.append(f'{label}: the star ladder has {lad} steps')
+        xs = pg.locator('.menu .how-ladder li > span:not(.tier)').evaluate_all('els => [...new Set(els.map(e => Math.round(e.getBoundingClientRect().left)))]')
+        if len(xs) != 1: problems.append(f'{label}: ladder text starts at {xs}')
         if pg.evaluate('document.documentElement.scrollWidth > window.innerWidth + 1'): problems.append(f'{label}: page scrolls sideways')
         wide = pg.locator('.menu .how-tbl-wrap').evaluate('e => e.scrollWidth > e.clientWidth + 1')
         if wide: problems.append(f'{label}: the table scrolls sideways')
@@ -59,7 +58,7 @@ with sync_playwright() as p:
         sizes = pg.locator('.menu .how-sizes').inner_text().replace('\n', ' ')
         notes.append(f'{label} sizes at $20: {sizes}')
         if not re.search(r'\$10.*\$20.*\$40', sizes): problems.append(f'{label}: unit not applied: {sizes!r}')
-        if '+★' not in pg.locator('.menu .how-sub li').first.inner_text(): problems.append(f'{label}: a pattern row should show +★')
+        if pg.locator('.menu .how-ladder li').count() != 3: problems.append(f'{label}: the star ladder went missing after the unit change')
         pg.click('[data-act=unit][data-v="5"]')
         pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
         # the tracker: "By stars", star chips, nothing says graded

@@ -83,7 +83,7 @@ with sync_playwright() as p:
         if not found: problems.append(f'no {tab} game sheet with a sources table')
     tiers = pg.evaluate("() => [...document.querySelectorAll('.game .tier')].map(e => e.textContent.trim()).filter(Boolean)")
     notes.append(f'tier badges: {len(tiers)} ({", ".join(sorted(set(tiers)))})')
-    pg.click('.tab:has-text("Top plays")'); pg.wait_for_timeout(300)
+    pg.click('.tab:has-text("Top picks")'); pg.wait_for_timeout(300)
     pg.click('.play >> nth=0')
     pg.wait_for_selector('.sheet .call')
     open_fold(pg, 'claude')
