@@ -1,4 +1,4 @@
-// College basketball model 7.2 (Dec 2026, 5.1's stars): 80% Overlay's own ratings, 10% TeamRankings,
+// College basketball model 7.3 (Dec 2026, 5.1's stars): 80% Overlay's own ratings, 10% TeamRankings,
 // 10% Bart Torvik's T-Rank.
 //   Overlay's ratings (ratings.js) are KenPom-style adjusted efficiency and tempo from every
 //   Division I game this season (Bart Torvik's game files), with shooting luck taken out: half of
@@ -14,8 +14,11 @@
 // to Dec 15:
 //   Spread: ★ when our number and the outside sources are on the same side: underdogs at any gap,
 //   favorites 3+ points off (favorites closer than that lost, about 47%). ★★ adds a pattern: an
-//   underdog of +7.5 to +14, or an underdog 6+ points better than its line. ★★★: a ★★ pick 3+ points
-//   off. Records: ★ 838-747, ★★ 258-193, ★★★ 200-136. Picks where the sources disagree went 47-48%.
+//   underdog of +7.5 to +14, or an underdog under +20 that is 6+ points better than its line. ★★★: a
+//   ★★ pick 3+ points off. Records: ★ 946-835, ★★ 258-193, ★★★ 92-48. Picks where the sources
+//   disagree went 47-48%.
+//   7.3 (Dec 17): underdogs of +20 or more get no pattern star (★ at most). As ★★★ they went 108-88
+//   against the opening lines and 95-96 against the closing ones, short of the rest (7.2 had them).
 //   Total: ★ when our total and the sources' are on the same side of DraftKings' total; ★★ 4+ points
 //   off; ★★★ 6+. Records (Overlay's total alone): closer than 4 2456-2295, 4-6 off 439-360, 6+ 200-145.
 //   Both fade by tip-off: against the closing lines the totals were about 50% at every gap, so the
@@ -24,14 +27,14 @@ import { registerModel, r1 } from '../model.js';
 import { projectEfficiency } from '../ratings.js';
 
 registerModel({
-  league: 'ncaab', version: '7.2', label: 'College basketball model',
+  league: 'ncaab', version: '7.3', label: 'College basketball model',
   sources: ['Overlay ratings', 'TeamRankings', 'Bart Torvik'],
   stars: {
     side(c) {
       if (!c || c.market !== 'spread' || !c.agree || !(c.isDog || c.gap >= 3)) return null;
-      const mid = c.isDog && c.line >= 7.5 && c.line < 14.5, pat = mid || (c.isDog && c.gap >= 6);
+      const mid = c.isDog && c.line >= 7.5 && c.line < 14.5, pat = mid || (c.isDog && c.gap >= 6 && c.line < 20);
       const n = !pat ? 1 : c.gap >= 3 ? 3 : 2;
-      return { n, pattern: pat ? (mid ? 'midDog' : 'bigDog') : null, far: n === 3, rec: [null, [838, 747], [258, 193], [200, 136]][n],
+      return { n, pattern: pat ? (mid ? 'midDog' : 'bigDog') : null, far: n === 3, rec: [null, [946, 835], [258, 193], [92, 48]][n],
         about: "against DraftKings' opening lines" };
     },
     total(c) {
@@ -42,7 +45,7 @@ registerModel({
   },
   // How picks (5.1): what earns ★★ and ★★★, with the test records.
   how: [
-    { bet: 'Spread', rec1: [838, 747], two: 'underdogs of +7.5 to +14, or 6+ points better than their line', rec2: [258, 193], three: '3+ points off', rec3: [200, 136] },
+    { bet: 'Spread', rec1: [946, 835], two: 'underdogs of +7.5 to +14, or under +20 and 6+ points better than their line', rec2: [258, 193], three: '3+ points off', rec3: [92, 48] },
     { bet: 'Total', rec1: [2456, 2295], two: '4+ points off', rec2: [439, 360], three: '6+ points off', rec3: [200, 145] },
   ],
   angles: [],

@@ -8,6 +8,9 @@
 //   gap was about even, for this rating and TeamRankings alike, so ★ is close to a coin flip).
 //   ★★ in bowl games 3 to 7 points off (James's call, Dec 2026); bowls 7+ off are no pick at all (those
 //   lost: the line knows about players opting out). No ★★★.
+//   4.2 (Dec 17): College Football Playoff games (ESPN's note on the game) are played at full strength,
+//   so no 7-point cutoff there: ★★ at 3+ points off (7-2 in the 2023-25 Playoffs, both lines).
+//   Every bowl and Playoff game is a major game, so it always gets a pick (model.js picksFor).
 //   No totals picks: neither our totals nor bowl unders beat the line.
 // Tested on the 2023, 2024 and 2025 bowls (the opening lines ESPN keeps: DraftKings and ESPN BET),
 // with each team's rating from the games before the bowl:
@@ -39,11 +42,12 @@ export const NCAAF_PRIOR = { season: 2025, teams: {
 } };
 
 registerModel({
-  league: 'ncaaf', version: '4.1', label: 'College football model',
+  league: 'ncaaf', version: '4.2', label: 'College football model',
   sources: ['Overlay ratings', 'TeamRankings', 'DRatings', 'Last five games'],
   stars: {
     side(c, x) {
       if (!c || c.market !== 'spread' || !c.agree) return null;
+      if (x.input.cfp) return c.gap >= 3 ? { n: 2, pattern: 'cfp', rec: [7, 2], about: 'in College Football Playoff games, 2023-25' } : { n: 1, note: 'every gap was about even in regular-season tests' };
       if (x.post && c.gap >= 7) return null;
       const n = x.post && c.gap >= 3 ? 2 : 1;
       return n === 2 ? { n, pattern: 'bowl', rec: [28, 22], about: 'in bowl games' } : { n, note: 'every gap was about even in regular-season tests' };
@@ -51,7 +55,7 @@ registerModel({
   },
   // How picks (5.1): what earns ★★, with the test record.
   how: [
-    { bet: 'Spread', two: 'bowl games 3 to 7 points off', rec2: [28, 22] },
+    { bet: 'Spread', two: 'bowl games 3 to 7 points off (Playoff games: 3+)', rec2: [28, 22] },
   ],
   angles: [],
   project(I, { L, hfa, wAdj, injH, injA }) {
