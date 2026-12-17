@@ -1,4 +1,4 @@
-# Overlay — source (v5.1.2)
+# Overlay — source (v5.1.3)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -220,5 +220,7 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   Today (its filter key is now `picks`, so the old Top plays "All" doesn't carry over).
   5.1.2: a major game where our number sits right on the spread gets the side the outside sources
   like, else the underdog (model.js onLine), so it still has a pick.
+  5.1.3: major games include every game on a national network (James: "the games everyone is
+  watching"): college games on ESPN, ESPN2, ABC, CBS, FOX, NBC, FS1, TNT, TBS or truTV too (app.js COLLEGE_TV).
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
