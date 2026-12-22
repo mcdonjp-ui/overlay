@@ -17,7 +17,8 @@ def open_fold(pg, key):
 
 def check_game(pg, label, tab, abbr):
     pg.click(f'.tab:has-text("{tab}")'); pg.wait_for_timeout(400)
-    if tab in ('NCAAB', 'NCAAF') and pg.locator('.seg button:has-text("All")').count():
+    if tab == 'NCAAB': pg.click('[data-act=filter][data-league=ncaab][data-f=top25]'); pg.wait_for_timeout(300)  # 5.1.4: Top plays / Top 25
+    elif tab == 'NCAAF' and pg.locator('.seg button:has-text("All")').count():
         pg.click('.seg button:has-text("All")'); pg.wait_for_timeout(300)
     row = pg.locator(f'.game:has(.ab:text-is("{abbr}"))').first
     if not row.count(): problems.append(f'{label} {tab}: no {abbr} game'); return

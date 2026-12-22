@@ -30,6 +30,7 @@ with sync_playwright() as p:
     notes.append(f'pace cache: {cached}')
     if not cached: problems.append('pace was not loaded')
     pg.click('.tab:has-text("NCAAB")'); pg.wait_for_timeout(400)
+    pg.click('[data-act=filter][data-league=ncaab][data-f=top25]'); pg.wait_for_timeout(300)  # 5.1.4: DUKE and TENN are ranked
     for team in ['DUKE', 'TENN']:
         row = pg.locator(f'.game:has-text("{team}")').first
         if not row.count(): problems.append(f'no {team} game'); continue

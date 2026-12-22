@@ -125,12 +125,21 @@ with sync_playwright() as p:
         if any('unavailable' in b for b in banner):
             problems.append(f'[desktop] {lg} shows an unavailable banner: {banner}')
         shot(pg, f'03-{lg.lower()}.png', full=True)
-    # NCAAB filter toggle
+    # 5.1.4: college basketball's two tabs, Top plays (picks, ★★★ first) and Top 25 (ranked teams)
     pg.click('.tab:has-text("NCAAB")')
-    before = pg.locator('.game').count()
-    pg.click('[data-act=filter][data-f=all]')
-    after = pg.locator('.game').count()
-    notes.append(f'NCAAB focus {before} → all {after}')
+    pg.click('[data-act=filter][data-league=ncaab][data-f=plays]'); pg.wait_for_timeout(200)
+    plays = pg.locator('.game').count()
+    grp = pg.eval_on_selector_all('.grp-title .tier', 'els => els.map(e => e.textContent.length)')
+    if grp != sorted(grp, reverse=True): problems.append(f'[desktop] NCAAB Top plays groups are not ★★★ first: {grp}')
+    if pg.locator('.game .tier-none').count(): problems.append('[desktop] NCAAB Top plays lists a game without a pick')
+    pg.click('[data-act=filter][data-league=ncaab][data-f=top25]'); pg.wait_for_timeout(200)
+    ranked = pg.locator('.game').count()
+    unranked = pg.eval_on_selector_all('.game', 'els => els.filter(e => !e.querySelector(".tm .rank")).length')
+    if unranked: problems.append(f'[desktop] NCAAB Top 25 lists {unranked} games without a ranked team')
+    segs = pg.locator('.seg button[data-league=ncaab]').all_inner_texts()
+    if len(segs) != 2 or not segs[0].startswith('Top plays') or not segs[1].startswith('Top 25'): problems.append(f'[desktop] NCAAB tabs: {segs}')
+    notes.append(f'NCAAB Top plays {plays} (groups {grp}) → Top 25 {ranked}')
+    pg.click('[data-act=filter][data-league=ncaab][data-f=plays]')
 
     # open an NFL game with weather + injuries
     pg.click('.tab:has-text("NFL")')

@@ -28,7 +28,8 @@ with sync_playwright() as p:
     pg.wait_for_selector('.play', timeout=25000); pg.wait_for_timeout(3000)
     for tab, abbr, who, most, must in CASES:
         pg.click(f'.tab:has-text("{tab}")'); pg.wait_for_timeout(500)
-        if tab in ('NCAAB', 'NCAAF') and pg.locator('.seg button:has-text("All")').count():
+        if tab == 'NCAAB': pg.click('[data-act=filter][data-league=ncaab][data-f=top25]'); pg.wait_for_timeout(300)  # 5.1.4: Top plays / Top 25
+        elif tab == 'NCAAF' and pg.locator('.seg button:has-text("All")').count():
             pg.click('.seg button:has-text("All")'); pg.wait_for_timeout(300)
         row = pg.locator(f'.game:has(.ab:text-is("{abbr}"))').first
         if not row.count():
