@@ -2761,7 +2761,40 @@ function gameRow(g, grouped) {
     <span class="chev" aria-hidden="true">${IC.chev}</span>
   </article>`;
 }
+// 5.1.4: college basketball has two tabs (James): Top plays, every game with a pick that hasn't
+// started, grouped by the best pick's stars (★★★ first, then by start time), and Top 25, every game
+// with a ranked team, by day like the other sports.
+function cbbView() {
+  const lk = 'ncaab', L = LEAGUES[lk], data = S.leagues[lk];
+  const filt = S.filter.ncaab === 'top25' ? 'top25' : 'plays';
+  const all = (data && data.games) || [];
+  const best = g => (g.model ? topPick(isPick(g.model.best) ? g.model.best : null, isPick(g.model.tot) ? g.model.tot : null) : null);
+  const plays = all.filter(g => g.state === 'pre' && Date.parse(g.date) > Date.now() && best(g));
+  const ranked = all.filter(g => g.home.rank || g.away.rank);
+  const ctrl = `<div class="seg" role="group" aria-label="Which games"><button data-act="filter" data-league="ncaab" data-f="plays" aria-pressed="${filt === 'plays'}">Top plays${data ? ` ${plays.length}` : ''}</button><button data-act="filter" data-league="ncaab" data-f="top25" aria-pressed="${filt === 'top25'}">Top 25${data ? ` ${ranked.length}` : ''}</button></div>`;
+  const sub = filt === 'plays' ? 'Today and tomorrow · every pick, ★★★ first' : 'Today and tomorrow · every game with a Top 25 team · the % beside each team is Overlay’s win chance';
+  const head = `<div class="sec-head"><div><h1 class="sec-title">${esc(L.label)}</h1><div class="sec-sub">${sub}</div></div>${ctrl}</div>`;
+  if (!data) return `<section class="sec">${head}${skeleton(false)}</section>`;
+  if (filt === 'plays') {
+    if (!plays.length) return `${bannersFor([lk])}<section class="sec">${head}<div class="empty"><b>No college basketball picks right now</b>Check the Top 25 tab, or come back closer to tip-off.</div></section>`;
+    const sorted = plays.slice().sort((a, b) => (pickRank(best(a)) - pickRank(best(b))) || byDate(a, b));
+    const groups = ['strong', 'solid', 'lean'].map(k => {
+      const list = sorted.filter(g => best(g).tier.key === k);
+      return list.length ? `<div class="grp"><h2 class="grp-title">${tierBadge(k)}<span>${STARS[k] === 1 ? '1 star' : `${STARS[k]} stars`}</span><span class="muted">${list.length}</span></h2><div class="board">${list.map(g => gameRow(g, false)).join('')}</div></div>` : '';
+    }).join('');
+    return `${bannersFor([lk])}<section class="sec">${head}${groups}</section>`;
+  }
+  if (!ranked.length) return `${bannersFor([lk])}<section class="sec">${head}<div class="empty"><b>No Top 25 teams play in this window</b>The Top plays tab has every pick.</div></section>`;
+  const byDay = new Map();
+  for (const g of ranked) { const k = ymd(new Date(g.date)); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(g); }
+  const days = [...byDay.values()].map(list => {
+    const dl = dayLabel(new Date(list[0].date));
+    return `<div class="day"><div class="day-head"><h2 class="day-title">${esc(dl.title)}</h2><span class="muted">${esc(dl.sub)}</span></div><div class="board">${list.map(g => gameRow(g, true)).join('')}</div></div>`;
+  }).join('');
+  return `${bannersFor([lk])}<section class="sec">${head}${days}</section>`;
+}
 function leagueView(lk) {
+  if (lk === 'ncaab') return cbbView();
   const L = LEAGUES[lk];
   const data = S.leagues[lk];
   const college = lk === 'ncaab' || lk === 'ncaaf';
