@@ -75,7 +75,7 @@ assert.equal(g.best, null, 'no Overlay ratings: no pick');
 // No DraftKings lines: the pick is made against the consensus (KC −9.5). Ours (13 + 11) / 2 + 1.6 = 13.6.
 const gO = M.projectGame({ league: 'nfl', neutral: false, overlay: { home: 13, away: 0 }, tr: { home: 11, away: 0 }, market: mk, labels: { home: 'KC', away: 'NYJ' } });
 assert.ok(gO.best && gO.best.market === 'spread' && gO.best.side === 'home' && gO.best.line === -9.5 && gO.best.basis === 'number', 'consensus line pick ' + JSON.stringify(gO.best && gO.best.why));
-assert.ok(gO.best.why.gap >= 3.5 && gO.best.tier.key === 'strong', '★★★ at 3.5+ points, the sources agreeing');
+assert.ok(gO.best.why.gap >= 3.5 && gO.best.tier.key === 'lean', '3.5: NFL sides stay at ★, even 3.5+ points off with the sources agreeing');
 console.log('    NFL sample →', JSON.stringify({ proj: { h: g.proj.homePts, a: g.proj.awayPts, m: g.proj.margin, t: g.proj.total, pHome: +g.proj.pHome.toFixed(3) } }));
 ok('NFL projection is sane and complete');
 
@@ -245,7 +245,7 @@ assert.equal(pm.total.line, 42.5);
 ok('sharp books weighted');
 
 // --- every sport has its own model, version, three or more sources, and star rules (5.1)
-for (const [k, v] of Object.entries({ ncaab: '7.3', nfl: '3.4', nba: '4.2', nhl: '4.1', ncaaf: '4.2' })) {
+for (const [k, v] of Object.entries({ ncaab: '7.4', nfl: '3.5', nba: '4.3', nhl: '4.2', ncaaf: '4.3' })) {
   const S = M.sportModel(k);
   assert.ok(S && S.version === v && S.sources.length >= 3 && S.stars && typeof S.stars.side === 'function', `${k} model ${S && S.version}`);
   assert.equal(S.angles.length, 0, `${k}: patterns live in the star rules now`);
@@ -284,14 +284,19 @@ const ov = m => ({ overlay: ovIn(m) });
 const cbbAt = (dk, m, R = cbbA, extra = {}) => M.projectGame({ league: 'ncaab', labels, dk, ratings: R, hoursToStart: 2, ...ov(m), ...extra });
 let p = cbbAt(dk1, 4).best;
 assert.ok(p && p.market === 'spread' && p.side === 'away' && p.line === 10.5 && p.price === -112 && p.label === 'A +10.5', 'the +10.5 underdog');
-assert.ok(p.tier.key === 'strong' && p.why.n === 3 && p.why.pattern === 'midDog' && p.why.agree === true && p.why.gap === 6.5 && p.mv === 'ncaab 7.3', 'agree + the +7.5 to +14 pattern + 3+ points off: ★★★ ' + JSON.stringify(p.why));
-assert.deepEqual(p.why.rec, [92, 48], 'with its test record');
+assert.ok(p.tier.key === 'strong' && p.why.n === 3 && p.why.pattern === 'midDog' && p.why.agree === true && p.why.gap === 6.5 && p.mv === 'ncaab 7.4', 'agree + the +7.5 to +14 pattern + 3+ points off: ★★★ ' + JSON.stringify(p.why));
+assert.deepEqual(p.why.rec, [100, 51], 'with its test record');
 assert.ok(p.p > 0.5 && p.edge > 0, 'a real edge');
 assert.equal(cbbAt(dk1, 4, cbbH).best, null, 'the sources like the other side: no pick');
 p = cbbAt(dk1, 8.5).best;
 assert.ok(p && p.side === 'away' && p.tier.key === 'solid' && p.why.gap === 2, 'the pattern, 2 points off: ★★');
-p = cbbAt(M.espnDkLines(espnOdds(-5.5, -5.5, 141.5, 141.5, -230, 190, -230, 190)), 4, { home: { bpi: 4, bpiOff: 8, bpiDef: 6 }, away: { bpi: 2, bpiOff: 1, bpiDef: 1 } }).best; // BPI: H by 5.2
-assert.ok(p && p.side === 'away' && p.line === 5.5 && p.tier.key === 'lean' && !p.why.pattern, 'an underdog of +5.5 1.5 points off, no pattern: ★');
+const dk55 = M.espnDkLines(espnOdds(-5.5, -5.5, 141.5, 141.5, -230, 190, -230, 190));
+p = cbbAt(dk55, 4, { home: { bpi: 4, bpiOff: 8, bpiDef: 6 }, away: { bpi: 2, bpiOff: 1, bpiDef: 1 } }).best; // BPI: H by 5.2
+assert.equal(p, null, '7.4: a +5.5 underdog 1.5 points off, the sources only 0.3 better than the line: no ★');
+const bpiEven = { home: { bpi: 2, bpiOff: 8, bpiDef: 6 }, away: { bpi: 2, bpiOff: 1, bpiDef: 1 } }; // BPI: H by 3.2
+p = cbbAt(dk55, 4, bpiEven).best;
+assert.ok(p && p.side === 'away' && p.line === 5.5 && p.tier.key === 'lean' && !p.why.pattern && p.why.rec[0] === 399, '7.4: the sources 2.3 better than the line, ours 1.5: ★ ' + JSON.stringify(p && p.why));
+assert.equal(cbbAt(dk55, 4.8, bpiEven).best, null, '7.4: our number under 1 point off: no ★');
 p = cbbAt(M.espnDkLines(espnOdds(-16.5, -16.5, 141.5, 141.5, -1500, 900, -1500, 900)), 10, { home: { bpi: 14, bpiOff: 8, bpiDef: 6 }, away: { bpi: 4, bpiOff: 1, bpiDef: 1 } }).best;
 assert.ok(p && p.side === 'away' && p.why.pattern === 'bigDog' && p.tier.key === 'strong', 'a 16.5-point underdog 6.5 points off: the 6+ pattern, ★★★');
 p = cbbAt(M.espnDkLines(espnOdds(-20.5, -20.5, 141.5, 141.5, -3000, 1500, -3000, 1500)), 14, { home: { bpi: 18, bpiOff: 8, bpiDef: 6 }, away: { bpi: 4, bpiOff: 1, bpiDef: 1 } }).best;
@@ -300,12 +305,21 @@ p = cbbAt(dk1, 15, cbbH).best;
 assert.ok(p && p.side === 'home' && p.line === -10.5 && p.tier.key === 'lean' && p.why.dog === false, 'H by 15 against H −10.5, sources agree: the favorite at ★');
 assert.equal(cbbAt(dk1, 12, cbbH).best, null, 'a favorite under 3 points off: no pick (those lost)');
 assert.equal(M.projectGame({ league: 'ncaab', labels, dk: dk1, ratings: cbbA }).best, null, 'BPI alone (no Overlay ratings): no picks');
-// its total: Overlay's 140 + m, against 141.5; BPI's 152 is the check
-let t = cbbAt(dk1, 4).tot;
-assert.ok(t && t.market === 'total' && t.side === 'over' && t.line === 141.5 && t.label === 'Over 141.5' && t.tier.key === 'lean' && t.why.agree, 'our 144 and BPI 152 over 141.5: the over at ★ ' + JSON.stringify(t && t.why));
-t = cbbAt(dk1, 6).tot; assert.ok(t && t.tier.key === 'solid' && t.why.gap === 4.5, '4+ points off: ★★');
-t = cbbAt(dk1, 8).tot; assert.ok(t && t.tier.key === 'strong', '6+ points off: ★★★');
-assert.equal(cbbAt(dk1, -4).tot, null, 'our total under, the check over: no totals pick');
+// its total: Overlay's 140 + m, against 141.5; BPI's 152 is the check. 7.4: only when DraftKings' total
+// has moved toward ours since it opened, 2 to 6 points off.
+assert.equal(cbbAt(dk1, 4).tot, null, '7.4: the total never moved: no totals pick');
+const dkUp = M.espnDkLines(espnOdds(-10.5, -10.5, 140, 141.5, -600, 425, -600, 425)); // the total rose 1.5 from 140
+let t = cbbAt(dkUp, 4).tot;
+assert.ok(t && t.market === 'total' && t.side === 'over' && t.line === 141.5 && t.label === 'Over 141.5' && t.tier.key === 'lean' && t.why.agree && t.why.move === 1.5 && t.why.open === 140 && t.mv === 'ncaab 7.4',
+  'our 144 and BPI 152 over 141.5, the total up 1.5 since it opened: the over at ★ ' + JSON.stringify(t && t.why));
+t = cbbAt(dkUp, 6).tot; assert.ok(t && t.tier.key === 'solid' && t.why.gap === 4.5 && t.why.rec[0] === 88, '4 to 6 points off: ★★');
+assert.equal(cbbAt(dkUp, 8).tot, null, '6+ points off: no pick (our number is missing news)');
+assert.equal(cbbAt(dkUp, -4).tot, null, 'our total under, the check over: no totals pick');
+assert.equal(cbbAt(M.espnDkLines(espnOdds(-10.5, -10.5, 143, 141.5, -600, 425, -600, 425)), 4).tot, null, 'the total fell, away from our over: no pick');
+// 7.4: a major game where our number and the sources disagree: the sources' side at ★
+p = cbbAt(dk1, 4, cbbH, { major: true }).best;
+assert.ok(p && p.side === 'home' && p.line === -10.5 && p.tier.key === 'lean' && p.why.major && p.why.via === 'sources' && p.why.src === 15.2 && !p.why.agree,
+  "major, ours on A +10.5 and the sources on H −10.5: the sources' side " + JSON.stringify(p && p.why));
 // NBA: ★★ is the shooting-luck fade; ★ our number and the sources agreeing; totals ★ / ★★ at 4+.
 const nbaIn = { ratings: {}, pi: { home: { bpi: 3 }, away: { bpi: 0 } } };
 const nbaOv = (hl, hp, al, ap, n = 20, total) => ({ ...nbaIn, overlay: { home: { luck: hl, plain: hp, n }, away: { luck: al, plain: ap, n }, total } });
@@ -313,19 +327,18 @@ const dkN = M.espnDkLines(espnOdds(3.5, 3.5, 228, 228, 140, -165, 140, -165));
 const nbaAt = (o, extra = {}) => M.projectGame({ league: 'nba', labels, dk: dkN, hoursToStart: 2, ...o, ...extra });
 p = nbaAt(nbaOv(1, -1, 0.5, 0.5)).best;
 assert.ok(p && p.market === 'spread' && p.side === 'home' && p.line === 3.5 && p.tier.key === 'solid' && p.why.kind === 'luck' && p.why.gap === 2, 'luck gap 2 toward home: the home side at ★★');
-near(p.p, (255 + 50) / (462 + 100), 1e-9, 'its chance is the record, shrunk toward a coin flip');
+near(p.p, (273 + 50) / (492 + 100), 1e-9, 'its chance is the record, shrunk toward a coin flip');
 p = nbaAt(nbaOv(-3, -3, 0, -2)).best;
 assert.ok(p && p.side === 'away' && p.line === -3.5 && p.why.kind === 'luck', 'the fade picks the side it likes, whatever our number says');
-p = nbaAt(nbaOv(2, 2, 0, 0)).best;
-assert.ok(p && p.side === 'home' && p.tier.key === 'lean' && p.why.kind === 'spread' && p.why.agree, 'no fade, our number and BPI both on the home side: ★');
+assert.equal(nbaAt(nbaOv(2, 2, 0, 0)).best, null, '4.3: no fade: no pick from our rating alone, even with BPI agreeing');
+p = nbaAt(nbaOv(2, 2, 0, 0), { major: true }).best;
+assert.ok(p && p.side === 'home' && p.tier.key === 'lean' && p.why.major, 'a national TV game still gets a pick: ★');
 assert.equal(nbaAt(nbaOv(-8, -8, 0, 0)).best, null, 'our number on the away side (−3.5), BPI on the home side: no pick');
-assert.equal(nbaAt(nbaOv(1, -1, 0.5, 0.5, 8)).best.why.kind, 'spread', 'under 10 games: no fade');
+assert.equal(nbaAt(nbaOv(1, -1, 0.5, 0.5, 8)).best, null, 'under 10 games: no fade, so no pick');
 assert.equal(nbaAt(nbaIn).best, null, 'no Overlay rating: no picks');
-t = nbaAt(nbaOv(2, 2, 0, 0, 20, 235), { dr: { homePts: 118, awayPts: 114 } }).tot;
-assert.ok(t && t.side === 'over' && t.tier.key === 'solid' && t.why.agree, 'our 235 and DRatings 232 over 228: ★★ ' + JSON.stringify(t && t.why));
-t = nbaAt(nbaOv(2, 2, 0, 0, 20, 230), { dr: { homePts: 118, awayPts: 114 } }).tot;
-assert.ok(t && t.tier.key === 'lean', 'under 4 points off: ★');
-assert.equal(nbaAt(nbaOv(2, 2, 0, 0, 20, 235)).tot, null, 'no source with a total: no totals pick');
+const nbT = nbaAt(nbaOv(2, 2, 0, 0, 20, 235), { dr: { homePts: 118, awayPts: 114 } });
+assert.equal(nbT.tot, null, '4.3: no NBA totals picks, even 7 points over with DRatings agreeing');
+assert.ok(nbT.proj.total > 228, 'the total is still projected: ' + nbT.proj.total);
 const nb4 = M.projectGame({ league: 'nba', labels, ...nbaOv(3, 1, 0, 0), dk: dkN });
 const ovPart = nb4.proj.parts.find(x => x.key === 'overlay'), bpiPart = nb4.proj.parts.find(x => x.key === 'bpi');
 near(ovPart.margin, 3 + M.LEAGUES.nba.hfa, 1e-9, "Overlay's luck-free rating, with home court");
@@ -338,7 +351,7 @@ const nhOv = nh.proj.parts.find(x => x.key === 'overlay'), nhGoals = nh.proj.par
 near(nhOv.margin, 0.5 + RT.NHL_RATE.hca, 1e-9, "Overlay's rating with its own home ice");
 near(nh.proj.margin, (8 * nhOv.margin + (2 / 3) * nhGoals.margin) / (8 + 2 / 3), 0.06, 'Overlay 8, each outside source 2/3');
 p = nh.best;
-assert.ok(p && p.market === 'ml' && p.side === 'home' && p.tier.key === 'solid' && p.why.agree && p.mv === 'nhl 4.1', 'NHL favorite, sources agreeing, 4+ points over the price: ★★ ' + JSON.stringify(p && p.why));
+assert.ok(p && p.market === 'ml' && p.side === 'home' && p.tier.key === 'solid' && p.why.agree && p.mv === 'nhl 4.2', 'NHL favorite, sources agreeing, 4+ points over the price: ★★ ' + JSON.stringify(p && p.why));
 assert.deepEqual([p.why.rec, p.why.roi], [[34, 21], 0.048], 'with its test record');
 near(p.p, 0.7 * p.pModel + 0.3 * p.pFair, 1e-9, 'win chance: 70% ours, 30% the price');
 assert.equal(nh.tot, null, 'no NHL totals picks');
@@ -346,12 +359,24 @@ assert.equal(nhlAt(-250, 205).best, null, 'our side is a +205 underdog: past +15
 p = nhlAt(-115, -105).best;
 assert.ok(p && p.side === 'home' && p.tier.key === 'lean', 'a −115 favorite (outside −120 to −300): ★');
 assert.equal(nhlAt(-130, 110, null).best, null, 'no Overlay rating: no pick');
+// 4.2: tonight's starting goalies move Overlay's margin
+const gkS = RT.nhlGoalieStats([{ h: 'P', a: 'Q', hg: 'g1', ag: 'g2', sh: 30, gh: 3, sa: 30, ga: 1 }, { h: 'Q', a: 'P', hg: 'g3', ag: 'g4', sh: 30, gh: 4, sa: 30, ga: 2 }]);
+assert.deepEqual([gkS.G.get('g1'), gkS.G.get('g4'), gkS.T.get('P'), gkS.L, gkS.S], [[1, 30], [4, 30], [5, 60], 10 / 120, 30], "each game's shots and goals against go to the starter");
+const gAdj = RT.nhlGoalieAdj(gkS, null, 'P', 'Q', 'g1', 'g3'), gr0 = (a, b) => (a + 3000 * (10 / 120)) / (b + 3000);
+near(gAdj.home, (gr0(5, 60) - gr0(1, 30)) * 30, 1e-12, "P's starter against P's own goaltending, times the league's shots");
+near(gAdj.adj, gAdj.home - gAdj.away, 1e-12, 'home minus away');
+assert.ok(RT.nhlGoalieAdj(gkS, { g1: [30, 300] }, 'P', 'Q', 'g1', 'g3').home < gAdj.home, "half of a bad last season pulls the starter down");
+assert.equal(RT.nhlGoalieAdj(gkS, null, 'P', 'Q', 'g1', ''), null, 'a starter unknown: no adjustment');
+const goalieIn = { adj: 0.3, home: { name: 'H1', status: 'Confirmed', goals: 0.2 }, away: { name: 'A1', status: 'Expected', goals: -0.1 } };
+const nhG = nhlAt(-130, 110, { home: 0.5, away: 0, goalie: goalieIn });
+near(nhG.proj.parts.find(x => x.key === 'overlay').margin, nhOv.margin + 0.3, 1e-9, 'the goalies add 0.3 goals to the home side');
+assert.ok(nhG.proj.goalie && nhG.proj.goalie.adj === 0.3 && nhG.best.why.goalie.adj === 0.3 && nhG.best.why.goalie.home === 'H1', 'and ride along with the projection and the pick');
 // NFL: ★ agree, ★★ 2.5+, ★★★ 3.5+ (TeamRankings is the only source here); totals only in the wind.
 const dkW = M.espnDkLines(espnOdds(-4.5, -4.5, 44.5, 44.5, -220, 180, -220, 180));
 const nflAt = (o, tr, extra = {}) => M.projectGame({ league: 'nfl', labels, overlay: { home: o, away: 0, total: 40 }, tr: { home: tr, away: 0 }, dk: dkW, hoursToStart: 20, ...extra });
 p = nflAt(8, 6).best; // ours (8 + 6) / 2 + 1.6 = 8.6 against 4.5
-assert.ok(p && p.market === 'spread' && p.side === 'home' && p.tier.key === 'strong' && p.why.gap === 4.1 && p.why.rec[0] === 51 && p.mv === 'nfl 3.4', 'NFL 4.1 points off, sources agree: ★★★ ' + JSON.stringify(p && p.why));
-assert.equal(nflAt(6, 5).best.tier.key, 'solid', '2.6 off: ★★');
+assert.ok(p && p.market === 'spread' && p.side === 'home' && p.tier.key === 'lean' && p.why.gap === 4.1 && !p.why.rec && p.mv === 'nfl 3.5', '3.5: NFL 4.1 points off, sources agree: ★ (a coin flip at the close) ' + JSON.stringify(p && p.why));
+assert.equal(nflAt(6, 5).best.tier.key, 'lean', '2.6 off: ★');
 assert.equal(nflAt(5, 4).best.tier.key, 'lean', '1.6 off: ★');
 assert.equal(nflAt(8, 1).best, null, 'TeamRankings on the other side: no pick');
 const nflCover = 1 - M.phi((4.5 - p.why.our) / M.LEAGUES.nfl.sigM);
@@ -375,9 +400,11 @@ const cfOv = m => ({ home: m, away: 0 }); // neutral field: Overlay alone says H
 let c4 = cf(cfOv(20));
 near(c4.proj.margin, 0.8 * 20 + 0.2 * (12 - 2), 0.06, 'Overlay 80%, TeamRankings 20% (a neutral field)');
 assert.deepEqual(c4.proj.parts.map(x => x.key), ['overlay', 'tr'], 'FPI is out of the number');
-assert.ok(c4.best && c4.best.tier.key === 'lean' && c4.best.side === 'home', 'regular season, sources agree: ★');
+assert.equal(c4.best, null, '4.3: regular season, sources agreeing: no pick unless it is a major game');
+p = cf(cfOv(20), { major: true }).best;
+assert.ok(p && p.side === 'home' && p.tier.key === 'lean' && p.why.major, 'a major regular-season game: ★');
 p = cf(cfOv(10), { postseason: true }).best;
-assert.ok(p && p.side === 'home' && p.line === -3.5 && p.tier.key === 'solid' && p.mv === 'ncaaf 4.2' && p.why.rec[0] === 28, 'a bowl 6.5 points off: ★★ ' + JSON.stringify(p && p.why));
+assert.ok(p && p.side === 'home' && p.line === -3.5 && p.tier.key === 'solid' && p.mv === 'ncaaf 4.3' && p.why.rec[0] === 28, 'a bowl 6.5 points off: ★★ ' + JSON.stringify(p && p.why));
 assert.equal(cf(cfOv(30), { postseason: true }).best, null, '7+ points off in a bowl: no pick (the line knows about opt-outs)');
 assert.equal(cf(cfOv(3), { postseason: true }).best.tier.key, 'lean', 'a bowl under 3 points off: ★');
 assert.equal(cf(null, { postseason: true }).best, null, 'without Overlay ratings (3.1 blend): no picks');
@@ -391,7 +418,7 @@ p = cf(cfOv(30), { postseason: true, major: true }).best;
 assert.ok(p && p.side === 'home' && p.tier.key === 'lean' && p.why.major, 'a bowl 7+ off is still a major game: ★ on our side');
 p = nflAt(8, 1, { major: true }).best;
 assert.ok(p && p.side === 'home' && p.tier.key === 'lean' && p.why.major && !p.why.agree, 'NFL, TeamRankings on the other side, a major game: ★ on our side ' + JSON.stringify(p && p.why));
-assert.equal(nflAt(8, 6, { major: true }).best.tier.key, 'strong', 'a major game with its own stars keeps them');
+assert.equal(cbbAt(dk1, 4, cbbA, { major: true }).best.tier.key, 'strong', 'a major game with its own stars keeps them');
 p = M.projectGame({ league: 'nfl', labels, overlay: { home: 2.9, away: 0 }, tr: { home: 2.9, away: 0 }, dk: dkW, major: true }).best; // ours and TeamRankings: H by 4.5, on the line
 assert.ok(p && p.side === 'away' && p.line === 4.5 && p.tier.key === 'lean' && p.why.major, 'on the line, sources on it too: the underdog at ★ ' + JSON.stringify(p && p.why));
 p = M.projectGame({ league: 'nfl', labels, overlay: { home: 3.3, away: 0 }, tr: { home: 2.5, away: 0 }, fpi: null, dk: dkW, major: true }).best; // ours 4.5 on the line; TeamRankings H by 4.1
@@ -401,7 +428,7 @@ assert.equal(nhlAt(-250, 205).best, null, 'not major: no pick');
 assert.equal(M.projectGame({ league: 'nhl', labels, lg: 3.05, ratings: hockey, trust: 0.7, overlay: { home: 0.5, away: 0 }, major: true, dk: M.espnDkLines(espnOdds(-1.5, -1.5, 6.5, 6.5, -250, 205, -250, 205)) }).best, null, 'major, but our side is a +205 hockey underdog: no pick');
 // the higher-star of two picks
 assert.equal(M.topPick(nflAt(5, 4).best, nflAt(8, 6, { outdoor: true, wind: 12.4 }).tot).market, 'total', 'a ★★★ total over a ★ side');
-assert.equal(M.topPick(nflAt(8, 6).best, nflAt(8, 6, { outdoor: true, wind: 12.4 }).tot).market, 'spread', 'the side on a tie');
+assert.equal(M.topPick(cbbAt(dkUp, 8.5).best, cbbAt(dkUp, 6).tot).market, 'spread', 'the side on a tie (★★ and ★★)');
 ok('picks: ★ sources agree, ★★ a pattern, ★★★ far off the line');
 
 // --- Overlay's own ratings

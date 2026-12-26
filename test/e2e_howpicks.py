@@ -9,12 +9,11 @@ BASE = 'http://127.0.0.1:8787'
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'test/out'
 notes, problems = [], []
 JARGON = ['grade', 'graded', 'Beat the close', '0.5u', '1u', '2u', 'in testing', 'pts from', 'Lean', 'Solid', 'Strong', 'LEAN', 'SOLID', 'STRONG']
-NEED = ['Example', 'Bills −3', 'a ★★★ pick on the Bills −3', 'What earns ★★ and ★★★', 'Our number and the outside sources agree on the bet', 'That, plus a pattern that won in past seasons',
-        'That, plus our number is far from DraftKings’ line', 'won 55% of 40', 'won 61% of 83', 'won 54% of 850', 'won 64% of 210', 'won 56% of 50', 'won 55% of 462', 'won 57% of 368',
-        'won 57% of 451', 'won 66% of 140', 'Every major game gets a pick', 'every game on a national network', 'it’s our number’s side at ★', '(Playoff games: 3+)', 'College basketball underdogs of +20 or more stay at ★', 'won 55% of 799', 'won 58% of 345', 'won 62% of 55', 'only in the wind', 'shooting luck', 'bowl games 3 to 7 points off',
-        'close to a coin flip', 'college basketball favorites less than 3 points off', 'bowl games 7+ points off', 'hockey underdogs past +150',
-        'Totals', 'NFL totals are picked only in the wind', 'Why the sports are different', '2.5 points is a big gap', 'The NBA is the sharpest', 'College football bowls are a toss-up',
-        'Hockey is its own thing', 'Earlier is better', 'The sources', 'Bart Torvik', 'TeamRankings', 'Locked picks', 'Line moved our way']
+NEED = ['Example', 'Kansas State +9.5', 'a ★★★ pick on Kansas State +9.5', 'What earns ★★ and ★★★', 'Our number and the outside sources agree on the bet', 'That, plus a pattern that won in past seasons',
+        'That, plus our number is far from DraftKings’ line', 'won 54% of 850', 'won 64% of 210', 'won 56% of 50', 'won 55% of 492', 'won 57% of 483', 'won 66% of 151', 'won 62% of 143', 'won 62% of 55',
+        'Every major game gets a pick', 'every game on a national network', 'it’s our number’s side at ★', 'the sources’ side instead', '(Playoff games: 3+)', 'College basketball underdogs of +20 or more stay at ★',
+        'only in the wind', 'shooting luck', 'bowl games 3 to 7 points off', '★ only: a coin flip against the final line', 'off: lost against the final totals', 'moved toward ours',
+        'college basketball favorites less than 3 points off', 'bowl games 7+ points off', 'hockey underdogs past +150', 'starting goalies', 'NBA totals are off', 'Won 57% of 483']
 
 
 def menu_block(pg):
