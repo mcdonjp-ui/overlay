@@ -322,3 +322,30 @@ export function nhlLuckGoals(games, v = NHL_RATE.luck) {
 export function solveNhl(games, opt = {}, pts = nhlLuckGoals(games)) {
   return solveNba(games, { ...NHL_RATE, ...opt }, pts);
 }
+// 5.2: starting goalies (research/bt_fix.js). Each game's shots and goals against go to the goalie
+// ESPN lists as that team's starter (g.hg / g.ag). A goalie's goals per shot is pulled toward the
+// league's by 3,000 shots, with half of last season's added (NHL_GOALIE_PRIOR in models/nhl.js).
+export const NHL_GOALIE = { k: 3000, prior: 0.5 };
+export function nhlGoalieStats(games) {
+  const G = new Map(), T = new Map();
+  let goals = 0, shots = 0, n = 0;
+  const add = (M, k, ga, sa) => { if (!k) return; const s = M.get(String(k)) || [0, 0]; s[0] += ga; s[1] += sa; M.set(String(k), s); };
+  for (const g of games) {
+    if (![g.sh, g.gh, g.sa, g.ga].every(Number.isFinite)) continue;
+    add(G, g.hg, g.ga, g.sa); add(G, g.ag, g.gh, g.sh);
+    add(T, g.h, g.ga, g.sa); add(T, g.a, g.gh, g.sh);
+    goals += g.ga + g.gh; shots += g.sa + g.sh; n++;
+  }
+  return { G, T, L: shots > 0 ? goals / shots : null, S: n > 0 ? shots / (2 * n) : null, n };
+}
+// Goals tonight's starters are worth to each side, against the team's own goaltending this season:
+// (team's goals per shot - the starter's) x the league's shots a game. adj is home minus away (added
+// to the home margin). Needs both starters; null otherwise.
+export function nhlGoalieAdj(st, prior, h, a, hg, ag, o = NHL_GOALIE) {
+  if (!st || !(st.L > 0) || !(st.S > 0) || !hg || !ag) return null;
+  const L = st.L, P = prior || {};
+  const gr = id => { const s = st.G.get(String(id)) || [0, 0], p = P[String(id)] || [0, 0]; return (s[0] + o.prior * p[0] + o.k * L) / (s[1] + o.prior * p[1] + o.k); };
+  const tr = t => { const s = st.T.get(String(t)) || [0, 0]; return (s[0] + o.k * L) / (s[1] + o.k); };
+  const home = (tr(h) - gr(hg)) * st.S, away = (tr(a) - gr(ag)) * st.S;
+  return { home, away, adj: home - away };
+}

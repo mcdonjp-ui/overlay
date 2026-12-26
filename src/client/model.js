@@ -3,7 +3,7 @@ import { missChance } from './injuries.js';
 // pick and confidence. Nothing here is random and nothing reads the clock.
 
 // Each sport's model has its own version (see src/client/models/). This is the shared core's.
-export const MODEL_VERSION = '5.1';
+export const MODEL_VERSION = '5.2';
 
 // hfa: home edge (points / goals). sigM / sigT: spread of game margins / totals around the
 // projection. k: games of regression toward the prior. keep: share of last season's
@@ -533,7 +533,7 @@ export function projectGame(input) {
   const proj = {
     homePts: homePts != null ? r1(homePts) : null, awayPts: awayPts != null ? r1(awayPts) : null,
     margin: r1(margin), total: total != null && ens.total != null ? r1(total) : null,
-    pHome, pAway: 1 - pHome,
+    pHome, pAway: 1 - pHome, goalie: out.goalie || null,
     fairMl: { home: probToAm(pHome), away: probToAm(1 - pHome) },
     fairSpreadHome: half(-margin), pace: out.pace || null, trust, lgBase: out.lgBase ?? null, model,
     parts: parts.map(p => ({ key: p.key, label: p.label, margin: Number.isFinite(p.margin) ? r1(p.margin) : null, total: Number.isFinite(p.total) ? r1(p.total) : null })),
@@ -580,7 +580,7 @@ export function projectGame(input) {
   }
 
   // ---- the picks (see picksFor): best is the side (spread, or the moneyline in hockey), tot the total
-  const pk = picksFor(S, input, { margin, total: proj.total, pHome, trust, pickable: out.pickable !== false, luckGap: out.luckGap, src });
+  const pk = picksFor(S, input, { margin, total: proj.total, pHome, trust, pickable: out.pickable !== false, luckGap: out.luckGap, src, goalie: out.goalie || null });
   return { ok: true, proj, bets, best: pk.side, tot: pk.total, model, quality: { side: qSide, total: qTotal },
     winner: { side: pHome >= 0.5 ? 'home' : 'away', p: Math.max(pHome, 1 - pHome) } };
 }
@@ -740,6 +740,17 @@ function onLine(L, X, P) {
   const side = home ? 'home' : 'away', line = home ? X.spread.home : -X.spread.home;
   return { market: 'spread', side, line, gap: Math.abs(P.margin + X.spread.home), isDog: line > 0, isFav: line < 0, our: home ? P.margin : -P.margin, srcOur: null, agree: false };
 }
+// 5.2: the outside sources' side of the spread. College basketball's major-game pick when our number
+// and the sources disagree goes with the sources: they won 51% of those against the closing line, our
+// number 48% (research/bt_self.js).
+function srcSideBet(L, X, P) {
+  if (L.kind === 'hockey' || !X.spread || !Number.isFinite(P.margin) || !(P.src && Number.isFinite(P.src.margin))) return null;
+  const sg = P.src.margin + X.spread.home;
+  if (Math.abs(sg) < 0.05) return null;
+  const home = sg > 0, side = home ? 'home' : 'away', line = home ? X.spread.home : -X.spread.home;
+  return { market: 'spread', side, line, gap: Math.abs(P.margin + X.spread.home), isDog: line > 0, isFav: line < 0, our: home ? P.margin : -P.margin,
+    srcOur: home ? P.src.margin : -P.src.margin, agree: false };
+}
 // The over or under our total likes.
 function totalBet(X, P) {
   if (!X.total || !Number.isFinite(P.total)) return null;
@@ -761,8 +772,12 @@ export function picksFor(S, input, P) {
   let c = sideBet(L, X, P);
   let r = S.stars.side ? S.stars.side(c, x) : null;
   if (!(r && r.n >= 1) && input.major) {
-    const cm = c || onLine(L, X, P);
-    if (cm && !(cm.market === 'ml' && cm.price > ML_DOG_MAX)) { c = cm; r = { n: 1, major: true, note: 'every major game gets a pick, even when the sources don’t agree' }; }
+    let cm = c || onLine(L, X, P), via = null;
+    if (S.fallback === 'sources' && cm && cm.market === 'spread' && !cm.agree) { const s2 = srcSideBet(L, X, P); if (s2) { cm = s2; via = 'sources'; } }
+    if (cm && !(cm.market === 'ml' && cm.price > ML_DOG_MAX)) {
+      c = cm;
+      r = { n: 1, major: true, via, note: via ? 'when our number and the outside sources disagree on a major game, we go with the sources (they won 51% of those in tests, our number 48%)' : 'every major game gets a pick, even when the sources don’t agree' };
+    }
   }
   if (r && r.n >= 1) {
     const side = r.side || (c && c.side);
@@ -770,7 +785,8 @@ export function picksFor(S, input, P) {
       const other = side === 'home' ? 'away' : 'home', price = X.ml[side], fair = noVig(price, X.ml[other]), pm = side === 'home' ? P.pHome : 1 - P.pHome;
       out.side = makePick(S, labels, { market: 'ml', side, line: null, price, p: tr * pm + (1 - tr) * fair, pModel: pm, pFair: fair, tier: TIER_OF[Math.min(3, r.n)], basis: 'number',
         why: { kind: 'ml', n: r.n, major: !!r.major, our: Math.round(pm * 100), fair: Math.round(fair * 100), line: Math.round(fair * 100), gap: Math.round(100 * (pm - fair)), agree: !!(c && c.agree),
-          src: c && c.srcP != null ? Math.round(c.srcP * 100) : null, pattern: r.pattern || null, rec: r.rec || null, roi: r.roi ?? null, note: r.note || '', about: r.about || '' } });
+          src: c && c.srcP != null ? Math.round(c.srcP * 100) : null, pattern: r.pattern || null, rec: r.rec || null, roi: r.roi ?? null, note: r.note || '', about: r.about || '',
+          goalie: P.goalie ? { adj: r1(side === 'home' ? P.goalie.adj : -P.goalie.adj), home: P.goalie.home.name, away: P.goalie.away.name } : null } });
     } else if (X.spread && side) {
       const line = side === 'home' ? X.spread.home : -X.spread.home;
       const price = side === 'home' ? X.spread.homePrice : X.spread.awayPrice, other = side === 'home' ? X.spread.awayPrice : X.spread.homePrice, fair = noVig(price, other);
@@ -781,7 +797,7 @@ export function picksFor(S, input, P) {
       out.side = makePick(S, labels, { market: 'spread', side, line, price, p, pModel: pm, pFair: fair, tier: TIER_OF[Math.min(3, r.n)], basis: 'number',
         why: { kind: r.kind === 'luck' ? 'luck' : 'spread', n: r.n, major: !!r.major, our: r1(ourSide(side)), line, gap: gap != null ? r1(gap) : null, agree: !!(c && c.agree && c.side === side),
           src: c && c.srcOur != null && c.side === side ? r1(c.srcOur) : null, pattern: r.pattern || null, far: !!r.far, rec: r.rec || null, note: r.note || '', about: r.about || '',
-          dog: line > 0 ? true : line < 0 ? false : null, cut: r.kind === 'luck' ? 1.5 : null } });
+          dog: line > 0 ? true : line < 0 ? false : null, cut: r.kind === 'luck' ? 1.5 : null, via: r.via || null } });
     }
   }
   // ---- the total
@@ -799,7 +815,7 @@ export function picksFor(S, input, P) {
       out.total = makePick(S, labels, { market: 'total', side, line: X.total.line, price, p, pModel: pm, pFair: fair, tier: TIER_OF[Math.min(3, rt.n)], basis: 'number',
         why: { kind: rt.kind === 'wind' ? 'wind' : 'total', n: rt.n, our: Number.isFinite(P.total) ? r1(P.total) : null, line: X.total.line, gap: t ? r1(t.gap) : null,
           agree: !!(t && t.agree && t.side === side), src: t && t.srcOur != null ? r1(t.srcOur) : null, pattern: rt.pattern || null, far: !!rt.far,
-          mph: rt.mph ?? null, cut: rt.cut ?? null, rec: rt.rec || null, note: rt.note || '', about: rt.about || '' } });
+          mph: rt.mph ?? null, cut: rt.cut ?? null, move: rt.move ?? null, open: rt.open ?? null, rec: rt.rec || null, note: rt.note || '', about: rt.about || '' } });
     }
   }
   return out;

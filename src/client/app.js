@@ -228,6 +228,7 @@ function parseEvent(ev, lk) {
       record: (rec && rec.summary) || '', rank: rank && rank < 99 ? rank : null,
       score: t.score != null && t.score !== '' && Number.isFinite(Number(t.score)) ? Number(t.score) : null,
       leaders: (t.leaders || []).map(l => ({ cat: l.name, name: (l.leaders && l.leaders[0] && l.leaders[0].athlete && l.leaders[0].athlete.displayName) || '' })).filter(l => l.name),
+      goalie: lk === 'nhl' ? goalieOf(t) : null, // 5.2: ESPN's expected or confirmed starter
       team: { displayName: t.team.displayName, shortDisplayName: t.team.shortDisplayName, location: t.team.location, name: t.team.name },
     };
   };
@@ -630,7 +631,8 @@ async function loadOverlayNba(season, fresh) {
 async function loadOverlayNhl(season, fresh) {
   const key = `ov:ovnhl:${season}`;
   const c = LS.get(key);
-  const store = c && c.v === 1 && c.days ? c : { v: 1, days: {} };
+  // 5.2: v2 keeps each game's starting goalies (ESPN's probable/confirmed starter), so the days refetch once.
+  const store = c && c.v === 2 && c.days ? c : { v: 2, days: {} };
   const etDay = ms => new Date(ms - 5 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
   const today = etDay(Date.now()), want = [];
   for (let t = Date.parse(`${season - 1}-10-01T12:00:00Z`); etDay(t) <= today; t += 864e5) want.push(etDay(t));
@@ -647,7 +649,7 @@ async function loadOverlayNhl(season, fresh) {
       // a goalie's shots faced and goals allowed, from his saves and save percentage
       const gk = x => { const m = new Map((x.statistics || []).map(t => [t.name, Number(t.displayValue)])); const sv = m.get('saves'), p = m.get('savePct'); if (!Number.isFinite(sv) || !(p > 0)) return [null, null]; const sa = Math.round(sv / p); return [sa, Math.max(0, sa - sv)]; };
       const so = /SO/.test(`${st.detail || ''} ${st.altDetail || ''}`) ? 1 : 0;
-      out.push([String(h.team.id), String(a.team.id), hs, as, comp.neutralSite ? 1 : 0, so, ...gk(a), ...gk(h)]);
+      out.push([String(h.team.id), String(a.team.id), hs, as, comp.neutralSite ? 1 : 0, so, ...gk(a), ...gk(h), starterId(h), starterId(a)]);
     }
     return out;
   };
@@ -662,8 +664,8 @@ async function loadOverlayNhl(season, fresh) {
   LS.set(key, store);
   const games = [];
   const add = (d, r) => {
-    const [h, a, hs, as, n, so, sh, gh, sa, ga] = r;
-    games.push({ date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`, h, a, hs, as, neutral: !!n, so: !!so, sh, gh, sa, ga });
+    const [h, a, hs, as, n, so, sh, gh, sa, ga, hg, ag] = r;
+    games.push({ date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`, h, a, hs, as, neutral: !!n, so: !!so, sh, gh, sa, ga, hg: hg || '', ag: ag || '' });
   };
   for (const [d, list] of Object.entries(store.days)) for (const r of list) add(d, r);
   if (store.today && store.today.d === today) for (const r of store.today.res) add(today, r);
@@ -671,14 +673,29 @@ async function loadOverlayNhl(season, fresh) {
   if (!games.length && !prior) throw new Error('no NHL results yet');
   const n = new Map();
   for (const g of games) for (const t of [g.h, g.a]) n.set(t, (n.get(t) || 0) + 1);
-  return { r: solveNhl(games, { prior }, nhlLuckGoals(games)), n, games: games.length, at: Date.now() };
+  return { r: solveNhl(games, { prior }, nhlLuckGoals(games)), n, games: games.length, gk: nhlGoalieStats(games), at: Date.now() };
+}
+// The goalie ESPN lists as a team's starter (expected before the day's announcements, then confirmed).
+function goalieOf(c) {
+  const p = (c && c.probables || []).find(q => q && q.name === 'probableStartingGoalie'), at = p && p.athlete;
+  return at && at.id ? { id: String(at.id), name: at.shortName || at.displayName || '', status: String((p.status && p.status.name) || '') } : null;
+}
+function starterId(c) {
+  const p = (c && c.probables || []).find(q => q && q.name === 'probableStartingGoalie');
+  return p && p.athlete && p.athlete.id ? String(p.athlete.id) : '';
 }
 function overlayFor(raw, g) {
   const O = raw.ovr;
   if (!O) return null;
   if (g.league === 'nhl') {
     const h = O.r && O.r.get(String(g.home.id)), a = O.r && O.r.get(String(g.away.id));
-    return Number.isFinite(h) && Number.isFinite(a) ? { home: h, away: a } : null;
+    if (!Number.isFinite(h) || !Number.isFinite(a)) return null;
+    // 5.2: tonight's starting goalies, against each team's own goaltending this season
+    const hg = g.home.goalie, ag = g.away.goalie, season = Number(String(g.date || '').slice(0, 4)) + (Number(String(g.date || '').slice(5, 7)) >= 8 ? 1 : 0);
+    const prior = NHL_GOALIE_PRIOR.season === season - 1 ? NHL_GOALIE_PRIOR.g : null;
+    const adj = hg && ag ? nhlGoalieAdj(O.gk, prior, g.home.id, g.away.id, hg.id, ag.id) : null;
+    const goalie = adj ? { adj: adj.adj, home: { name: hg.name, status: hg.status, goals: adj.home }, away: { name: ag.name, status: ag.status, goals: adj.away } } : null;
+    return { home: h, away: a, goalie };
   }
   if (g.league === 'nba') {
     const side = t => { const id = String(t.id); return O.luck && O.luck.has(id) ? { luck: O.luck.get(id), plain: O.plain.get(id), n: O.n.get(id) || 0 } : null; };
@@ -1608,11 +1625,15 @@ function whyText(g, b) {
   const A = b.side === 'home' ? g.home.abbr : b.side === 'away' ? g.away.abbr : '';
   const w = b.why || {}, out = [];
   const by = x => (x >= 0 ? `winning by ${fmtNum(x)}` : `losing by ${fmtNum(-x)}`);
-  if (w.kind === 'spread') {
+  if (w.kind === 'spread' && w.via === 'sources') {
+    // 5.2: a major game where our number and the sources disagree: the sources' side
+    out.push(`DraftKings has ${A} ${fmtLine(w.line)}. The outside sources have ${A} ${by(w.src)}; our number leans the other way (${A} ${by(w.our)}).`);
+  } else if (w.kind === 'spread') {
     out.push(`We have ${A} ${by(w.our)}; DraftKings has ${A} ${fmtLine(w.line)}. That's ${fmtNum(w.gap)} ${unit} apart.`);
     if (w.agree) out.push(`The outside sources agree${w.src != null ? `: they have ${A} ${by(w.src)}` : ''}.`);
   } else if (w.kind === 'total') {
     out.push(`Our total is ${fmtNum(w.our)}; DraftKings' is ${w.line}. That's ${fmtNum(w.gap)} ${unit} ${b.side === 'over' ? 'over' : 'under'}.`);
+    if (w.move) out.push(`It has moved ${fmtNum(w.move)} our way since it opened${w.open != null ? ` at ${w.open}` : ''}.`);
     if (w.agree) out.push(`The outside sources agree${w.src != null ? `: they have ${fmtNum(w.src)}` : ''}.`);
   } else if (w.kind === 'luck') {
     out.push(`Shooting luck: take the hot and cold shooting from three and the free-throw line out of both teams' games this season, and our ratings like ${A} by ${fmtNum(w.gap)} more points. DraftKings had ${A} ${fmtLine(w.line)}.`);
@@ -1622,6 +1643,7 @@ function whyText(g, b) {
   } else if (w.kind === 'ml') {
     out.push(`We give ${A} ${w.our}% to win; DraftKings' price says ${w.fair ?? w.line}%.`);
     if (w.agree) out.push(`The outside sources agree${w.src != null ? `: they say ${w.src}%` : ''}.`);
+    if (w.goalie && Math.abs(w.goalie.adj) >= 0.05) out.push(`Tonight's goalies (${w.goalie.away} at ${w.goalie.home}) are worth ${fmtNum(Math.abs(w.goalie.adj))} goals ${w.goalie.adj > 0 ? 'to' : 'against'} ${A} in our number.`);
   }
   // the record first (a saved reason is cut at 320 characters), then the pattern and the third star
   if (w.rec) out.push(`Picks like this won ${w.rec[0]} of ${w.rec[0] + w.rec[1]} (${recP(w.rec)}%) in testing${w.about ? `, ${w.about}` : ''}.`);
@@ -1635,6 +1657,11 @@ function reasonForPreview(g, b) {
   const w = b.why, A = (b.side === 'home' ? g.home : g.away), O = (b.side === 'home' ? g.away : g.home);
   const unit = LEAGUES[g.league].kind === 'hockey' ? 'goals' : 'points';
   if (b.basis === 'number' && w && w.kind === 'total') return `Overlay's projection: ${fmtNum(w.our)} total ${unit}. Most people expect about ${w.line}.${w.rec ? ` Totals this far off came true ${w.rec[0]} of ${w.rec[0] + w.rec[1]} times (${recP(w.rec)}%) in testing.` : ''}`;
+  if (b.basis === 'number' && w && w.kind === 'spread' && w.via === 'sources' && w.src != null) {
+    const theirs = w.src >= 0 ? `${A.name} by ${fmtNum(w.src)}` : `${O.name} by ${fmtNum(-w.src)}`;
+    const exp = w.line === 0 ? 'an even game' : w.line < 0 ? `${A.name} by ${fmtNum(-w.line)}` : `${O.name} by ${fmtNum(w.line)}`;
+    return `The outside rating sources project ${theirs}; most people expect ${exp}. Overlay's own projection leans the other way, and when the two disagree on a big game, the outside sources have been right a little more often in testing.`;
+  }
   if (b.basis === 'number' && w && w.kind === 'spread') {
     const ours = w.our >= 0 ? `${A.name} by ${fmtNum(w.our)}` : `${O.name} by ${fmtNum(-w.our)}`;
     const exp = w.line === 0 ? 'an even game' : w.line < 0 ? `${A.name} by ${fmtNum(-w.line)}` : `${O.name} by ${fmtNum(w.line)}`;
@@ -3204,6 +3231,10 @@ function projInner(g) {
     p.adj.injHome ? [`Injuries, ${H}`, signed(p.adj.injHome)] : null,
     p.adj.injAway ? [`Injuries, ${A}`, signed(p.adj.injAway)] : null,
     p.adj.weather ? ['Weather, on the total', signed(p.adj.weather)] : null,
+    // 5.2: tonight's starting goalies (hockey)
+    ...(p.goalie ? [[`Goalie, ${A}`, `${p.goalie.away.name}${p.goalie.away.status ? ` (${p.goalie.away.status.toLowerCase()})` : ''}`],
+      [`Goalie, ${H}`, `${p.goalie.home.name}${p.goalie.home.status ? ` (${p.goalie.home.status.toLowerCase()})` : ''}`],
+      ['Goalies, in our number', `${signed(p.goalie.adj, 2)} ${H}`]] : []),
   ].filter(Boolean);
   const b = m.best, unitD = 1;
   const by = x => (x == null ? '<span class="muted">–</span>' : Math.abs(x) < 0.05 ? 'Even' : `${esc(x > 0 ? H : A)} ${fmtNum(Math.abs(x), unitD)}`);
@@ -3414,23 +3445,23 @@ function howPicks() {
       <li>${tierBadge('solid')}<span>That, plus a pattern that won in past seasons.</span></li>
       <li>${tierBadge('strong')}<span>That, plus our number is far from DraftKings’ line.</span></li>
     </ul>
-    <p class="how-ex"><b>Example</b> DraftKings has the Bills −3. We have the Bills winning by 7, and TeamRankings and the other sources have them by 5. They agree, so it’s at least ★. Our number is 4 points off: 2.5+ won in past NFL seasons (★★) and 3.5+ won more (★★★). So it’s a ★★★ pick on the Bills −3.</p>
+    <p class="how-ex"><b>Example</b> DraftKings has Kansas State +9.5. We have them losing by 5, and the outside sources have them losing by 6. Both are 2+ points better than the line, so it’s at least ★. Underdogs of +7.5 to +14 won in past college basketball seasons (★★), and our number is 4.5 points off, past 3 (★★★). So it’s a ★★★ pick on Kansas State +9.5.</p>
     <div class="how-sizes">${['lean', 'solid', 'strong'].map(lv).join('')}</div>
     <p class="menu-note">Bet sizes follow Your unit above.</p>
     <h4 class="how-h">Every major game gets a pick</h4>
-    <p>The games everyone is watching always get a pick: every NFL game, every bowl and Playoff game, every game on a national network (ESPN, ABC, CBS, FOX, NBC, TNT and the like), and college games between ranked teams. When the sources don’t agree on one, it’s our number’s side at ★.</p>
+    <p>The games everyone is watching always get a pick: every NFL game, every bowl and Playoff game, every game on a national network (ESPN, ABC, CBS, FOX, NBC, TNT and the like), and college games between ranked teams. When the sources don’t agree on one, it’s our number’s side at ★. In college basketball it’s the sources’ side instead: when the two disagreed, the sources were right more often.</p>
     <h4 class="how-h">What earns ★★ and ★★★</h4>
     <div class="how-tbl-wrap"><table class="how-tbl"><thead><tr><th scope="col"><span class="vh">Sport</span></th><th scope="col">${lv('solid')}</th><th scope="col">${lv('strong')}</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="menu-note how-tbl-note">“Won 57% of 451” means picks like it won 57% of 451 past games we tested, against DraftKings’ early lines. ★ picks have been close to a coin flip (49–54%): the edge is in ★★ and ★★★. A few bets that lost in tests are left out even when the sources agree (unless it’s a major game): college basketball favorites less than 3 points off, bowl games 7+ points off, and hockey underdogs past +150. College basketball underdogs of +20 or more stay at ★.</p>
+    <p class="menu-note how-tbl-note">“Won 57% of 483” means picks like it won 57% of 483 past games we tested, against DraftKings’ early lines (college basketball totals: the final lines). The edge is mostly in ★★ and ★★★. A few bets that lost in tests are left out even when the sources agree (unless it’s a major game): college basketball favorites less than 3 points off, ★ college basketball sides unless the sources are 2+ points better than the line too, bowl games 7+ points off, NBA picks from our rating alone, NBA totals, regular-season college football, and hockey underdogs past +150. NFL sides stay at ★: every version was a coin flip against the final line. College basketball underdogs of +20 or more stay at ★.</p>
     <h4 class="how-h">Totals</h4>
-    <p>Totals picks come from our own totals rating for each team, built from the points it scores and allows, adjusted for who it played. College basketball and the NBA pick totals the same way as sides. NFL totals are picked only in the wind, because no team rating beat NFL totals in 21 seasons; wind did. Hockey and college football don’t get totals picks: nothing beat the line there.</p>
+    <p>Totals picks come from our own totals rating for each team, built from the points it scores and allows, adjusted for who it played. College basketball picks a total only when DraftKings’ total has moved toward ours since it opened, which means the market agrees with us: ★ at 2 to 4 points off, ★★ at 4 to 6. Further off is no pick, because a gap that big usually means news our number doesn’t have. NBA totals are off: they lost against the final totals. NFL totals are picked only in the wind, because no team rating beat NFL totals in 21 seasons; wind did. Hockey and college football don’t get totals picks: nothing beat the line there.</p>
     <h4 class="how-h">Why the sports are different</h4>
     <ul class="how-why">
       <li><b>Points matter more in some sports.</b> Lots of NFL games end on exactly 3 or 7, so 2.5 points is a big gap.</li>
-      <li><b>The NBA is the sharpest.</b> No plain gap between our number and DraftKings’ held up there, so the NBA’s ★★ comes from shooting luck, which beat even DraftKings’ final lines in tests.</li>
+      <li><b>The NBA is the sharpest.</b> No plain gap between our number and DraftKings’ held up there, so NBA picks come only from shooting luck (★★), which beat even DraftKings’ final lines in tests.</li>
       <li><b>College football bowls are a toss-up.</b> Players skip bowls for the NFL draft or transfer, and DraftKings’ line knows it. Bowls where our number was 3 to 7 points off won 28 of 50; further off lost.</li>
-      <li><b>Hockey is its own thing.</b> Nothing beat the puck line or the totals, so hockey picks the moneyline, and only favorites get ★★.</li>
-      <li><b>Earlier is better.</b> Our edge is biggest against DraftKings’ early lines. College basketball totals won 55%+ against the opening total but only about half against the final one, so look early.</li>
+      <li><b>Hockey is its own thing.</b> Nothing beat the puck line or the totals, so hockey picks the moneyline, and only favorites get ★★. Our number counts tonight’s starting goalies, from ESPN’s expected and confirmed starters.</li>
+      <li><b>Earlier is better.</b> Our edge is biggest against DraftKings’ early lines, so look early. The exception is college basketball totals: they now wait for the total to move toward ours, and those won 54% (2 to 4 points off) and 62% (4 to 6) even against the final total.</li>
     </ul>
     <h4 class="how-h">The sources</h4>
     <p>Our number is 80% Overlay’s own rating, built from this season’s games. The outside sources are the rest, and each one gets a vote when we ask whether they agree.</p>
