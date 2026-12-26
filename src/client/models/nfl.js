@@ -1,4 +1,4 @@
-// NFL model 3.4 (Dec 2026, 5.1's stars). The projection blends five ratings, weighted by how well
+// NFL model 3.5 (Dec 2026, 5.2). The projection blends five ratings, weighted by how well
 // they predicted past games: TeamRankings' predictive rating (35%), Overlay's own ratings (35%: every
 // team's scoring margins this season, adjusted for opponents and home field, starting from half of
 // last season's, see ratings.js), ESPN FPI (10%), nflverse play-by-play efficiency (10%) and
@@ -19,6 +19,11 @@
 //   2+ points under the line. With the wind measured at kickoff, 2006-26: unders at 10+ mph won
 //   590-470, and 135-75 when our total was 2+ under (60%+ in every era). Calm games: no totals pick
 //   (our total and the sources agreeing went 841-894).
+// 3.5 (Dec 26, 5.2; research/bt_fix.js): spreads stay at ★. The ★★ and ★★★ records were against ESPN's
+//   early lines, posted about a week before kickoff; against the closing line every version of our
+//   number is about even (49.8% over 21 seasons; 2025-26 and 2026 by the line's move since it opened:
+//   48-55% in every bucket, 2.5+ off and moved against 1.5+ 26-32). Every NFL game is a major game, so
+//   each still gets a pick; the wind unders are the NFL's ★★ and ★★★.
 import { registerModel } from '../model.js';
 
 // Overlay's final 2025 ratings (points better than an average team on a neutral field, ESPN team
@@ -36,14 +41,13 @@ export const NFL_TOT_PRIOR = { season: 2025, teams: {
   26: [2.5, -2.7], 27: [0.2, 0.6], 28: [-0.7, 1.6], 29: [-2.2, -0.2], 30: [2, -1.2], 33: [1.1, 0.1], 34: [0.4, -2.9] } };
 
 registerModel({
-  league: 'nfl', version: '3.4', label: 'NFL model',
+  league: 'nfl', version: '3.5', label: 'NFL model',
   sources: ['TeamRankings', 'Overlay ratings', 'ESPN FPI', 'nflverse EPA', 'DRatings', 'Season scoring'],
   stars: {
+    // 3.5: ★ at most (a coin flip against the closing line in every test)
     side(c) {
       if (!c || c.market !== 'spread' || !c.agree) return null;
-      const n = c.gap >= 3.5 ? 3 : c.gap >= 2.5 ? 2 : 1;
-      return { n, pattern: n >= 2 ? 'gap' : null, rec: [null, null, [22, 18], [51, 32]][n], note: n === 1 ? 'about a coin flip in 21 seasons of tests' : '',
-        about: n >= 2 ? "against DraftKings' early lines" : '' };
+      return { n: 1, note: 'about a coin flip against the closing line in 21 seasons of tests' };
     },
     total(c, x) {
       const I = x.input, W = 9;
@@ -55,7 +59,7 @@ registerModel({
   },
   // How picks (5.1): what earns ★★ and ★★★, with the test records.
   how: [
-    { bet: 'Spread', two: '2.5+ points off the line', rec2: [22, 18], three: '3.5+ points off', rec3: [51, 32] },
+    { bet: 'Spread', note: '★ only: a coin flip against the final line' },
     { bet: 'Total', note: 'only in the wind', two: '9+ mph of wind forecast at kickoff: the under', rec2: [455, 395], three: 'our total 2+ points under too', rec3: [135, 75] },
   ],
   angles: [],

@@ -1,4 +1,4 @@
-// NBA model 4.2 (Dec 2026, 5.1's stars): 80% Overlay's own rating, 20% five outside sources (ESPN
+// NBA model 4.3 (Dec 2026, 5.2): 80% Overlay's own rating, 20% five outside sources (ESPN
 // BPI, team efficiency, TeamRankings, DRatings, season scoring, 4% each).
 //   Overlay's rating (ratings.js, solveNba) is every team's margins this season, adjusted for the
 //   opponent and home court, recent games counting more, with shooting luck taken out (threes and
@@ -16,6 +16,12 @@
 //   is 4+ points off (210-158 against the opening totals; 412-394 closer than that). Totals move with
 //   late injury news: against the closing total our totals were about even in 2025-26 and lost in
 //   2026-27, so the earlier a total pick locks, the better. No ★★★.
+// 4.3 (Dec 26, 5.2; research/bt_self.js and bt_fix.js, to Dec 25): only the shooting-luck fade picks.
+//   It held at the closing lines (273-219 against the opening lines, 274-218 against the closing ones,
+//   2025-26 from Nov 15 and 2026-27). Our rating's side alone went 645-599 / 629-615, and a back-to-back
+//   adjustment or the line's move didn't change that, so no ★ from it. Totals are off: 42.6% against
+//   the closing totals this season, and no split by gap or line move held in both seasons. Games on
+//   national TV still get a pick (model.js picksFor).
 import { registerModel } from '../model.js';
 
 // Overlay's final 2025-26 ratings, halved (points better than an average team on a neutral floor,
@@ -32,27 +38,24 @@ export const NBA_TOT_PRIOR = { season: 2026, teams: {
   26: [1.2, 5.2], 27: [-1.2, 4.6], 28: [-0.5, -1.8], 29: [-0.5, 2.5], 30: [0, -2.2] } };
 
 registerModel({
-  league: 'nba', version: '4.2', label: 'NBA model',
+  league: 'nba', version: '4.3', label: 'NBA model',
   sources: ['Overlay ratings', 'ESPN BPI', 'Team efficiency', 'TeamRankings', 'DRatings', 'Season scoring'],
   stars: {
+    // 4.3: the shooting-luck fade is the NBA pick; our rating alone makes none
     side(c, x) {
       const lg = x.P.luckGap;
       if (Number.isFinite(lg) && Math.abs(lg) >= 1.5) {
-        return { side: lg > 0 ? 'home' : 'away', n: 2, kind: 'luck', gap: Math.abs(lg), rec: [255, 207], about: 'strongest November to January' };
+        return { side: lg > 0 ? 'home' : 'away', n: 2, kind: 'luck', gap: Math.abs(lg), rec: [273, 219], about: "against DraftKings' opening lines" };
       }
-      if (!c || c.market !== 'spread' || !c.agree) return null;
-      return { n: 1, note: 'our rating alone was about 51% in tests' };
+      return null;
     },
-    total(c) {
-      if (!c || !c.agree) return null;
-      const n = c.gap >= 4 ? 2 : 1;
-      return { n, pattern: n === 2 ? 'gap' : null, rec: n === 2 ? [210, 158] : [412, 394], about: "against DraftKings' opening totals" };
-    },
+    // 4.3: no totals picks (they lost against the closing totals)
+    total() { return null; },
   },
   // How picks (5.1): what earns ★★, with the test records.
   how: [
-    { bet: 'Spread', two: 'shooting luck: 1.5+ points', rec2: [255, 207] },
-    { bet: 'Total', rec1: [412, 394], two: '4+ points off', rec2: [210, 158] },
+    { bet: 'Spread', two: 'shooting luck: 1.5+ points', rec2: [273, 219] },
+    { bet: 'Total', note: 'off: lost against the final totals' },
   ],
   angles: [],
   project(I, { L, hfa, injH, injA }) {

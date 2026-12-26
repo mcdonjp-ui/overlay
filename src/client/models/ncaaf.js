@@ -1,4 +1,4 @@
-// College football model 4.0 (Dec 2026): 80% Overlay's own rating, 20% TeamRankings.
+// College football model 4.3 (Dec 2026, 5.2): 80% Overlay's own rating, 20% TeamRankings.
 //   Overlay's rating (ratings.js solveMargins with CFB_RATE) is every FBS team's scoring margins this
 //   season against FBS teams (bowls included), adjusted for the opponent and 3 points of home field,
 //   starting from 70% of last season's final rating worth three games (NCAAF_PRIOR). DRatings and
@@ -19,6 +19,9 @@
 //   - College Football Playoff games, where teams play at full strength: 7-2 at 3+ (both lines).
 //   - The regular season (2024-26, from October): every gap about even, for this rating and
 //     TeamRankings alike; the final-score miss is 15.6 points vs the closing line's 15.2.
+// 4.3 (Dec 26, 5.2; research/bt_fix.js): no regular-season ★ picks. 80/20 at 3+ points off went
+//   158-180 against the 2026 closing lines whatever the line's move, so in the regular season only
+//   the major games get a pick (model.js picksFor). Bowls and the Playoff are as before.
 // Without Overlay's rating the page falls back to 3.1's blend (TeamRankings 50%, ESPN FPI and
 // DRatings 25% each) and makes no picks.
 import { registerModel } from '../model.js';
@@ -42,15 +45,16 @@ export const NCAAF_PRIOR = { season: 2025, teams: {
 } };
 
 registerModel({
-  league: 'ncaaf', version: '4.2', label: 'College football model',
+  league: 'ncaaf', version: '4.3', label: 'College football model',
   sources: ['Overlay ratings', 'TeamRankings', 'DRatings', 'Last five games'],
   stars: {
     side(c, x) {
       if (!c || c.market !== 'spread' || !c.agree) return null;
-      if (x.input.cfp) return c.gap >= 3 ? { n: 2, pattern: 'cfp', rec: [7, 2], about: 'in College Football Playoff games, 2023-25' } : { n: 1, note: 'every gap was about even in regular-season tests' };
-      if (x.post && c.gap >= 7) return null;
-      const n = x.post && c.gap >= 3 ? 2 : 1;
-      return n === 2 ? { n, pattern: 'bowl', rec: [28, 22], about: 'in bowl games' } : { n, note: 'every gap was about even in regular-season tests' };
+      if (x.input.cfp) return c.gap >= 3 ? { n: 2, pattern: 'cfp', rec: [7, 2], about: 'in College Football Playoff games, 2023-25' } : { n: 1, note: 'close to a coin flip in tests' };
+      if (!x.post) return null; // 4.3: regular season, major games only
+      if (c.gap >= 7) return null;
+      const n = c.gap >= 3 ? 2 : 1;
+      return n === 2 ? { n, pattern: 'bowl', rec: [28, 22], about: 'in bowl games' } : { n, note: 'close to a coin flip in tests' };
     },
   },
   // How picks (5.1): what earns ★★, with the test record.

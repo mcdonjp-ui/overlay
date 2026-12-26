@@ -1,4 +1,4 @@
-// College basketball model 7.3 (Dec 2026, 5.1's stars): 80% Overlay's own ratings, 10% TeamRankings,
+// College basketball model 7.4 (Dec 2026, 5.2): 80% Overlay's own ratings, 10% TeamRankings,
 // 10% Bart Torvik's T-Rank.
 //   Overlay's ratings (ratings.js) are KenPom-style adjusted efficiency and tempo from every
 //   Division I game this season (Bart Torvik's game files), with shooting luck taken out: half of
@@ -23,30 +23,49 @@
 //   off; ★★★ 6+. Records (Overlay's total alone): closer than 4 2456-2295, 4-6 off 439-360, 6+ 200-145.
 //   Both fade by tip-off: against the closing lines the totals were about 50% at every gap, so the
 //   earlier a pick locks, the better.
+// 7.4 (Dec 26, 5.2; research/bt_self.js and bt_fix.js, 2025-26 from December and 2026-27 to Dec 23):
+//   Spread ★ also needs the outside sources 2+ points better than the line on our side, and our number
+//   1+ off (★ underdogs under 1 point off went 168-198; ★ with the sources under 2 off was 51% at the
+//   open and 50% at the close). Records against the opening lines: ★ 399-311, ★★ 273-210, ★★★ 100-51
+//   (closing lines: 434-383, 272-194, 93-86).
+//   Total: only when DraftKings' total has moved toward ours since it opened (the market agreeing): at
+//   the closing totals ★ 2-4 points off 254-215, ★★ 4-6 off 88-55; totals that stayed put or moved
+//   against ours lost (4+ off: 357-387 and 88-110), and 6+ off even after a move our way went 14-17
+//   (our number is missing news), so no pick there.
+//   Major games where our number and the sources disagree take the sources' side (51% at the closing
+//   line; our number's side 48%).
 import { registerModel, r1 } from '../model.js';
 import { projectEfficiency } from '../ratings.js';
 
 registerModel({
-  league: 'ncaab', version: '7.3', label: 'College basketball model',
+  league: 'ncaab', version: '7.4', label: 'College basketball model',
   sources: ['Overlay ratings', 'TeamRankings', 'Bart Torvik'],
+  fallback: 'sources', // 7.4: a major game's pick when our number and the sources disagree (model.js picksFor)
   stars: {
     side(c) {
       if (!c || c.market !== 'spread' || !c.agree || !(c.isDog || c.gap >= 3)) return null;
       const mid = c.isDog && c.line >= 7.5 && c.line < 14.5, pat = mid || (c.isDog && c.gap >= 6 && c.line < 20);
+      // 7.4: a ★ needs the sources 2+ points better than the line on our side, and our number 1+ off
+      if (!pat && !(Number.isFinite(c.srcOur) && c.srcOur + c.line >= 2 && c.gap >= 1)) return null;
       const n = !pat ? 1 : c.gap >= 3 ? 3 : 2;
-      return { n, pattern: pat ? (mid ? 'midDog' : 'bigDog') : null, far: n === 3, rec: [null, [946, 835], [258, 193], [92, 48]][n],
+      return { n, pattern: pat ? (mid ? 'midDog' : 'bigDog') : null, far: n === 3, rec: [null, [399, 311], [273, 210], [100, 51]][n],
         about: "against DraftKings' opening lines" };
     },
-    total(c) {
+    // 7.4: a total only when DraftKings' total has moved toward ours since it opened, 2 to 6 points off
+    total(c, x) {
       if (!c || !c.agree) return null;
-      const n = c.gap >= 6 ? 3 : c.gap >= 4 ? 2 : 1;
-      return { n, pattern: n >= 2 ? 'gap' : null, far: n === 3, rec: [null, [2456, 2295], [439, 360], [200, 145]][n], about: "against DraftKings' opening totals" };
+      const open = x && x.input && x.input.dk && x.input.dk.total ? x.input.dk.total.open : null;
+      if (!Number.isFinite(open)) return null;
+      const move = c.side === 'over' ? c.line - open : open - c.line;
+      if (!(move >= 0.5) || c.gap < 2 || c.gap >= 6) return null;
+      const n = c.gap >= 4 ? 2 : 1;
+      return { n, pattern: n === 2 ? 'gap' : null, move: Math.round(move * 10) / 10, open, rec: n === 2 ? [88, 55] : [254, 215], about: "against DraftKings' closing totals" };
     },
   },
   // How picks (5.1): what earns ★★ and ★★★, with the test records.
   how: [
-    { bet: 'Spread', rec1: [946, 835], two: 'underdogs of +7.5 to +14, or under +20 and 6+ points better than their line', rec2: [258, 193], three: '3+ points off', rec3: [92, 48] },
-    { bet: 'Total', rec1: [2456, 2295], two: '4+ points off', rec2: [439, 360], three: '6+ points off', rec3: [200, 145] },
+    { bet: 'Spread', rec1: [399, 311], two: 'underdogs of +7.5 to +14, or under +20 and 6+ points better than their line', rec2: [273, 210], three: '3+ points off', rec3: [100, 51] },
+    { bet: 'Total', note: 'only when DraftKings’ total has moved toward ours', rec1: [254, 215], two: '4 to 6 points off', rec2: [88, 55] },
   ],
   angles: [],
   project(I, { L, hfa, injH, injA }) {
