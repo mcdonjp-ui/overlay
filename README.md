@@ -1,4 +1,4 @@
-# Overlay — source (v5.1.4)
+# Overlay — source (v5.2.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -225,5 +225,18 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   5.1.4: college basketball's list has two tabs (app.js cbbView): Top plays, every game with a pick
   before tip-off, grouped by its best pick's stars (★★★ first, then by start time), and Top 25,
   every game with a ranked team, by day. College football keeps Picks & ranked / All.
+  5.2.0 (Dec 26): a tweak per sport from the self-check and fix hunt (research/bt_self.js, bt_fix.js,
+  graded at DraftKings' closing lines in both seasons). College basketball 7.4: a ★ side needs the
+  outside sources 2+ points better than the line on our side and our number 1+ off (★ 399-311, ★★
+  273-210, ★★★ 100-51 at the open); totals only when DraftKings' total has moved toward ours since it
+  opened, ★ 2-4 off (254-215 at the close) and ★★ 4-6 (88-55), nothing 6+ off; a major game where our
+  number and the sources disagree takes the sources' side (model.js srcSideBet, S.fallback). NBA 4.3:
+  only the shooting-luck fade picks (273-219 / 274-218); no ★ from our rating alone and no totals.
+  NFL 3.5: sides stay at ★ (every version is about even at the close); the wind unders are the ★★ and
+  ★★★. NHL 4.2: tonight's starting goalies (ESPN's probable/confirmed starter, app.js goalieOf and
+  starterId; ratings.js nhlGoalieStats / nhlGoalieAdj; models/nhl.js NHL_GOALIE_PRIOR) move Overlay's
+  margin and show on the game page; the NHL's season cache is v2 (starters per game), so it refetches
+  once. College football 4.3: no regular-season ★ (158-180 at the 2026 closing lines); major games
+  still get one.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
