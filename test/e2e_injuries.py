@@ -101,7 +101,8 @@ with sync_playwright() as p:
         row.click(); pg.wait_for_selector('.sheet .call')
         pk = fresh_packet(pg)
         if pk is None: problems.append(f'{tab} {abbr}: Claude never got this game'); pg.keyboard.press('Escape'); continue
-        kp[f'{tab.lower()} {abbr}'] = (pk.get('keyPlayers') or {}).get(abbr)
+        kp[f'{tab.lower()} {abbr}'] = ((pk.get('keyPlayers') or {}).get(abbr) or {}).get('players')
+        if abbr == 'DEN' and 'ruled out' not in (((pk.get('keyPlayers') or {}).get(abbr) or {}).get('who') or ''): problems.append(f'DEN key players don\'t say they are the scorers not ruled out: {pk.get("keyPlayers")}')
         pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
     notes.append(f'key players: {kp}')
     if 'Aaron Gordon (PF): 12 points, 6 rebounds and 3 assists a game (day-to-day)' not in (kp.get('nba DEN') or []): problems.append(f'DEN key players miss Sleeper\'s Aaron Gordon line: {kp}')

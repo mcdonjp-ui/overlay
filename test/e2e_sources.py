@@ -123,8 +123,10 @@ with sync_playwright() as p:
             problems.append('no "What to watch" list in the ATL preview')
         kp = atl.get('keyPlayers') or {}
         notes.append('ATL game key players: ' + json.dumps(kp))
-        if not any('Bijan Robinson (RB): rushing leader 1,210 YDS, 11 TD this season' in x for x in kp.get('ATL') or []): problems.append(f'ATL key players miss Bijan Robinson with his numbers: {kp}')
-        if any('Penix' in x for x in kp.get('ATL') or []): problems.append(f'ATL key players list Michael Penix Jr., who is out: {kp}')
+        atl_p = (kp.get('ATL') or {}).get('players') or []
+        if 'Bijan Robinson (RB): team leader in rushing (1,210 YDS, 11 TD) this season' not in atl_p: problems.append(f'ATL key players miss Bijan Robinson with his numbers: {kp}')
+        if any('Penix' in x for x in atl_p): problems.append(f'ATL key players list Michael Penix Jr., who is out: {kp}')
+        if 'season leaders' not in ((kp.get('ATL') or {}).get('who') or ''): problems.append(f'ATL key players don\'t say they are season leaders: {kp}')
         if len(kp) != 2: problems.append(f'the packet should list key players for both teams: {kp}')
         pg.keyboard.press('Escape')
     else:
