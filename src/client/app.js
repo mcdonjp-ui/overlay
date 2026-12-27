@@ -991,18 +991,25 @@ async function loadSleeperBuzz(fresh) {
   if (!fresh && c && Date.now() - c.at < 30 * 60e3) return c.v;
   const get = t => getJSON(`/api/src/sleeper?sport=nfl&kind=trending&type=${t}`, { fresh }).then(r => (Array.isArray(r.data) ? r.data : []));
   const [adds, drops, slp] = await Promise.all([get('add'), get('drop'), loadSleeperStats('nfl', false)]);
-  const v = {};
+  // One line a player: someone on both lists shows both counts, under the bigger one.
+  const v = {}, by = new Map();
   for (const [list, kind] of [[adds, 'add'], [drops, 'drop']]) for (const x of list) {
-    const e = slp.byId.get(String(x && x.player_id)), n = Number(x && x.count) || 0;
+    const id = String(x && x.player_id), e = slp.byId.get(id), n = Number(x && x.count) || 0;
     if (!e || !(n >= 500)) continue;
-    (v[e.team] = v[e.team] || []).push({ name: e.name, pos: e.pos, kind, n, inj: e.inj });
+    let b = by.get(id);
+    if (!b) { b = { name: e.name, pos: e.pos, inj: e.inj, add: 0, drop: 0 }; by.set(id, b); (v[e.team] = v[e.team] || []).push(b); }
+    b[kind] += n;
   }
-  for (const t of Object.keys(v)) v[t] = v[t].sort((a, b) => b.n - a.n).slice(0, 4);
+  for (const t of Object.keys(v)) v[t] = v[t].map(b => ({ ...b, kind: b.add >= b.drop ? 'add' : 'drop', n: Math.max(b.add, b.drop) })).sort((a, b) => b.n - a.n).slice(0, 4);
   LS.set(key, { at: Date.now(), v });
   return v;
 }
 const buzzFor = (g, side) => { const B = (S.raw.nfl || {}).buzz; return g.league === 'nfl' && B ? B[slpTeam('nfl', g[side].abbr)] || [] : []; };
-const buzzText = b => `${b.name} (${b.pos}${b.inj ? `, ${b.inj.toLowerCase()}` : ''}) ${b.kind === 'add' ? 'added' : 'dropped'} ${b.n.toLocaleString()} times`;
+const buzzText = b => {
+  const add = b.add != null ? b.add : b.kind === 'add' ? b.n : 0, drop = b.drop != null ? b.drop : b.kind === 'drop' ? b.n : 0;
+  const did = [[add, 'added'], [drop, 'dropped']].filter(d => d[0] > 0).sort((p, q) => q[0] - p[0]).map(d => `${d[1]} ${d[0].toLocaleString()}`);
+  return `${b.name} (${b.pos}${b.inj ? `, ${b.inj.toLowerCase()}` : ''}) ${did.join(' and ')} times`;
+};
 // A college basketball roster from ESPN: [id, name, position], kept for a day.
 async function teamRoster(lk, teamId) {
   const key = `ov:ros:${lk}:${teamId}`, c = LS.get(key);
