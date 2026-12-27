@@ -615,7 +615,7 @@ SLEEPER = {
     'nhl': [('Zach Hyman', 'EDM', 'RW', {'gp': 15, 'gs': 15, 'goals': 8, 'assists': 6, 'points': 14, 'minutes_on_ice': 275}, 'Out')],
     'nfl': [('sl1', 'Kirk Cousins', 'ATL', 'QB', 3, ''), ('sl2', 'Bijan Robinson', 'ATL', 'RB', 15, ''), ('sl3', 'Romeo Doubs', 'GB', 'WR', 8, 'Out'), ('sl4', 'Nobody Special', 'MIA', 'WR', 2, '')],
 }
-SLEEPER_TRENDING = {'add': [('sl1', 18250), ('sl4', 300)], 'drop': [('sl3', 9100)]}
+SLEEPER_TRENDING = {'add': [('sl1', 18250), ('sl2', 5200), ('sl4', 300)], 'drop': [('sl3', 9100), ('sl2', 7400)]}  # 5.3.1: Bijan on both lists
 
 
 def sleeper_stats(sport):

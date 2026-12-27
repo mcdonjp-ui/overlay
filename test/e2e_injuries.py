@@ -15,11 +15,12 @@ def open_fold(pg, key):
 # league tab, team abbreviation in the game, injured player, the most he can cost, text his line must show
 # (Romeo Doubs: out the last three of eight games, so half the snaps: 0.6 x 0.5 = 0.30, and the panel says so)
 # 5.3: Coby White's and Zach Hyman's numbers come from Sleeper's file (different from their ESPN lines in
-# the mock); Deandre Ayton isn't in it, so his are ESPN's. ATL's page shows Sleeper's fantasy buzz.
+# the mock); Deandre Ayton isn't in it, so his are ESPN's. ATL's page shows Sleeper's fantasy buzz
+# (5.3.1: a player on both the add and drop lists gets one line with both counts).
 CASES = [('NFL', 'ATL', 'Michael Penix Jr.', 4.6, ''), ('NFL', 'GB', 'Romeo Doubs', 0.31, 'out 3 games'), ('NBA', 'CHI', 'Coby White', 6, '26 pts in 36 min'),
          ('NBA', 'LAL', 'Deandre Ayton', 6, '15 pts in 30 min'), ('NHL', 'EDM', 'Zach Hyman', 0.3, '14 pts in 15 games'), ('NCAAB', 'DUKE', 'C. Foster', 6, ''),
          ('NCAAF', 'OSU', 'J. Sayin', 6.01, '')]
-BUZZ = {'ATL': 'Kirk Cousins (QB) added 18,250 times'}
+BUZZ = {'ATL': ['Kirk Cousins (QB) added 18,250 times', 'Bijan Robinson (RB) dropped 7,400 and added 5,200 times']}  # 5.3.1: one line a player
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, timezone_id='America/Chicago')
@@ -50,7 +51,9 @@ with sync_playwright() as p:
             bz = ' | '.join(pg.locator('.sheet .inj .buzz').all_inner_texts())
             note = pg.locator('.sheet .fold[data-fold=inj] .fold-note').inner_text() if pg.locator('.sheet .fold[data-fold=inj] .fold-note').count() else ''
             notes.append(f'{tab} {abbr} buzz: {bz!r}')
-            if BUZZ[abbr] not in bz: problems.append(f'{tab} {abbr}: no Sleeper buzz line {BUZZ[abbr]!r}: {bz!r}')
+            for want in BUZZ[abbr]:
+                if want not in bz: problems.append(f'{tab} {abbr}: no Sleeper buzz line {want!r}: {bz!r}')
+            if bz.count('Bijan Robinson') != 1: problems.append(f'{tab} {abbr}: Bijan Robinson should have one buzz line: {bz!r}')
             if 'Sleeper' not in note: problems.append(f'{tab} {abbr}: the injuries note doesn\'t credit Sleeper: {note!r}')
             if 'Nobody Special' in bz: problems.append(f'{tab} {abbr}: a 300-add player shows')
         hit = next((t for t in items if who in t), None)
