@@ -1,4 +1,4 @@
-# Overlay — source (v5.3.0)
+# Overlay — source (v5.3.1)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -255,5 +255,7 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   only for players Sleeper doesn't have). NFL game pages show the fantasy buzz under each team's injuries
   (500+ moves, four a team) and Claude's packet carries it (fantasyBuzz); it isn't in the number, since
   Sleeper keeps no history of it to test.
+  5.3.1 (Dec 27): a player on both the add and the drop list gets one buzz line with both counts
+  ("dropped 41,328 and added 25,803 times"), ranked by the bigger one, instead of two lines.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
