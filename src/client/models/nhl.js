@@ -1,10 +1,16 @@
-// NHL model 4.2 (Dec 2026, 5.2). The projection is 80% Overlay's own rating (ratings.js,
+// NHL model 4.0 (back in 5.2.1, Dec 27, 2026). The projection is 80% Overlay's own rating (ratings.js,
 // solveNhl): every team's goal margins this season, adjusted for the opponent and home ice, from half
 // of last season's, with hot and cold shooting and goaltending taken out (each goal against the shots
 // that made it). The other 20% is MoneyPuck expected goals, actual goals for and against, and
 // DRatings' game projection (which accounts for the expected goalies). The totals come from those three.
 // Injuries to top scorers move the numbers; DRatings already has its own lineup.
-// 4.2: tonight's starting goalies (ESPN lists the expected, then confirmed, starter). Each goalie's
+// 5.2.1: every version replayed on the same games (research/bt_versions.js, Nov 15 on in 2025-26 and
+// 2026-27, the moneyline at DraftKings' prices, the site's bet sizes): 4.0, favorites only, made money
+// at both prices (+2.4 units at the opening prices, +6.0 at the closing ones); 4.1's ★ picks on any edge
+// lost (-5.9 / -12.8) and 4.2's goalies didn't save them (-8.6 / -7.2). With the goalies the favorite
+// rule did the same (1 unit a pick: +1.2 / +15.9 vs +4.7 / +12.0 without), so 4.0 runs as it was, its
+// favorites rated ★★ like the favorite rule is today. The starters still show on the game page.
+// 4.2 (Dec 26): tonight's starting goalies (ESPN lists the expected, then confirmed, starter). Each goalie's
 // goals per shot this season (plus half of last season's, NHL_GOALIE_PRIOR, pulled toward the league's
 // by 3,000 shots) against his own team's goaltending, times the league's shots a game, moves Overlay's
 // margin (ratings.js nhlGoalieAdj). In research/bt_fix.js our win chances got more accurate in both
@@ -21,7 +27,7 @@
 //   late November 2025 to mid-December 2026. With plain goals instead of the luck-free rating it lost.
 //   Too short a record for ★★★.
 // Totals: no picks. Nothing beat the NHL's totals (plain or luck-free), the puck line, or rest.
-import { registerModel, ML_DOG_MAX } from '../model.js';
+import { registerModel } from '../model.js';
 import { NHL_RATE } from '../ratings.js';
 
 // Overlay's final 2025-26 ratings, halved (goals a game better than an average team on neutral
@@ -48,18 +54,19 @@ export const NHL_GOALIE_PRIOR = { season: 2026, g: {
   5188581: [24, 189], 4565259: [19, 189], 3042069: [15, 121], 3067862: [7, 118], 5104602: [8, 101] } };
 
 registerModel({
-  league: 'nhl', version: '4.2', label: 'NHL model',
+  league: 'nhl', version: '4.0', label: 'NHL model',
   sources: ['Overlay ratings', 'MoneyPuck xG', 'Goals for and against', 'DRatings'],
   stars: {
+    // 4.0: a favorite (−120 to −300) our win chance beats by 4+ points, nothing else
     side(c) {
-      if (!c || c.market !== 'ml' || !c.agree || c.price > ML_DOG_MAX) return null;
+      if (!c || c.market !== 'ml') return null;
       const fav = c.isFav && c.price >= -300 && c.price <= -120 && c.gap >= 0.04;
-      return fav ? { n: 2, pattern: 'mlFav', rec: [34, 21], roi: 0.048 } : { n: 1, note: 'the gap to the price alone was about even in tests' };
+      return fav ? { n: 2, pattern: 'mlFav', rec: [46, 27], roi: 0.064, about: "at DraftKings' opening prices, Nov 2025 to Dec 2026" } : null;
     },
   },
   // How picks (5.1): what earns ★★, with the test record.
   how: [
-    { bet: 'Moneyline', note: 'with tonight’s goalies', two: 'favorites (−120 to −300) we like by 4+ points of win chance', rec2: [34, 21] },
+    { bet: 'Moneyline', note: 'favorites only', two: 'favorites (−120 to −300) we like by 4+ points of win chance', rec2: [46, 27] },
   ],
   angles: [],
   project(I, { L, hfa, injH, injA }) {
@@ -77,10 +84,10 @@ registerModel({
     if (I.dr && Number.isFinite(I.dr.homePts) && Number.isFinite(I.dr.awayPts)) {
       parts.push({ key: 'dr', label: 'DRatings', margin: I.dr.homePts - I.dr.awayPts, total: I.dr.homePts + I.dr.awayPts, w });
     }
-    // 4.2: tonight's starting goalies move Overlay's margin (both starters needed).
-    const G = haveO && O.goalie && Number.isFinite(O.goalie.adj) ? O.goalie : null;
-    if (haveO) parts.push({ key: 'overlay', label: 'Overlay ratings', margin: O.home - O.away + (hfa ? NHL_RATE.hca : 0) + injH - injA + (G ? G.adj : 0), w: 8 });
-    // The tested pick needs Overlay's rating; without it there's no pick.
-    return { parts, pickable: haveO, goalie: G };
+    if (haveO) parts.push({ key: 'overlay', label: 'Overlay ratings', margin: O.home - O.away + (hfa ? NHL_RATE.hca : 0) + injH - injA, w: 8 });
+    // The tested pick needs Overlay's rating; without it there's no pick. Tonight's starting goalies
+    // are shown on the game page, not counted (5.2.1).
+    const st = haveO && O.goalie ? { home: O.goalie.home, away: O.goalie.away } : null;
+    return { parts, pickable: haveO, starters: st };
   },
 });
