@@ -782,9 +782,14 @@ def claude_reply(body):
     srcs = m.get('sources') or []
     summ = (f"{fav} wins {wp.get(fav, 50)}% of the time in {m.get('name', 'the model')}, projected {m.get('projectedScore') or 'close'}. "
             f"Why: {pick.get('reason') or pick.get('pattern') or 'no reason'}.")
+    # 5.4.2: like the real model, it writes a weather line for any outdoor game and runs long on one
+    # "What to watch" item; the worker keeps the weather line only when the weather matters and cuts the
+    # long item at the end of its first sentence.
+    long_item = ('Both lines are banged up, so the team that wins up front should control this one from the start. '
+                 'Watch the first two drives: if the quarterback is running for his life early, the whole plan changes for the second half.')
     out = {'headline': head, 'summary': summ,
-           'factors': [f"{s.get('source')}: {s.get('margin')}" for s in srcs[:3]] or [f"ESPN predictor: {packet.get('espnPredictor') or 'n/a'}"],
-           'weather': 'Wind and rain keep the scoring down.' if isinstance(packet.get('weather'), dict) and (packet['weather'].get('windGustMph') or 0) >= 15 else '',
+           'factors': [long_item] + ([f"{s.get('source')}: {s.get('margin')}" for s in srcs[:2]] or [f"ESPN predictor: {packet.get('espnPredictor') or 'n/a'}"]),
+           'weather': 'Wind and rain keep the scoring down.' if isinstance(packet.get('weather'), dict) else '',
            'risk': 'A late scratch on the stronger team would flip it.'}
     return {'id': 'msg_mock', 'type': 'message', 'role': 'assistant', 'model': req.get('model') if isinstance(req, dict) else 'x',
             'content': [{'type': 'tool_use', 'id': 'toolu_mock', 'name': 'write_breakdown', 'input': out}], 'stop_reason': 'tool_use'}

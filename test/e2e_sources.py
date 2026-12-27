@@ -131,6 +131,24 @@ with sync_playwright() as p:
         pg.keyboard.press('Escape')
     else:
         problems.append('no ATL game for the key players check')
+    # 5.4.2: a weather line only when the weather matters (DEN at CHI: rain and 24 mph gusts; NYJ at KC:
+    # 44 degrees, partly cloudy, 12 mph gusts), and a long "What to watch" item ends at its first sentence.
+    for abbr, want_wx in (('CHI', True), ('KC', False)):
+        pg.wait_for_timeout(300)
+        row = pg.locator(f'.game:has(.ab:text-is("{abbr}"))').first
+        if not row.count(): problems.append(f'no {abbr} game for the weather line check'); continue
+        row.click(); pg.wait_for_selector('.sheet .call')
+        fresh_packet(pg)
+        try: pg.wait_for_selector('.sheet .brk .watch li', timeout=15000)
+        except Exception: problems.append(f'{abbr}: no preview'); pg.keyboard.press('Escape'); continue
+        pg.wait_for_timeout(300)
+        has_wx = pg.locator('.sheet .brk .wxnote').count() > 0
+        items = pg.locator('.sheet .brk .watch li').all_inner_texts()
+        notes.append(f'{abbr} preview: weather line {has_wx}, first item {items[:1]}')
+        if has_wx != want_wx: problems.append(f'{abbr}: weather line {"missing" if want_wx else "shown in mild weather"}')
+        if not items or items[0] != 'Both lines are banged up, so the team that wins up front should control this one from the start.':
+            problems.append(f'{abbr}: the long "What to watch" item should end at its first sentence: {items[:1]}')
+        pg.keyboard.press('Escape')
     b.close()
 notes.append('packet keys: ' + ', '.join(sorted(pk.keys())))
 notes.append('packet pick: ' + json.dumps(pk.get('pick')))
