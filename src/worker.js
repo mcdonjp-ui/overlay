@@ -13,9 +13,9 @@
 
 /*__ASSETS__*/
 
-const VERSION = '5.3.1';
+const VERSION = '5.4.0';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
-const PROMPT_VERSION = 'p8';
+const PROMPT_VERSION = 'p9';
 
 const LEAGUES = {
   nfl:   { espn: 'football/nfl',                       odds: 'americanfootball_nfl' },
@@ -596,21 +596,23 @@ function oddsResponse(rec, state, note) {
 }
 
 // ------------------------------------------------------------------ Claude breakdowns (cached)
+// 5.4 (p9): a preview for someone about to watch the game. The page around it already shows every
+// number, so the write-up tells the story in plain words: how the game should go, who to watch, what
+// to look for, and what has to happen for the pick. Players come only from the packet (current data).
 const SYSTEM_PROMPT = [
-  "You write the short game previews behind Overlay's picks. Overlay is a private sports-picks site; its reader wants to know why the pick will happen, in plain game terms.",
-  "You get one game as JSON: the pick and what it means in the game, why Overlay made it (pick.reason: either Overlay's projected margin sitting well clear of what most people expect, with how often picks like that came true in testing, or a pattern with its record), whether Overlay's projected score points the same way (pick.projectionAgrees), the projection itself (several rating sources, Overlay's own ratings among them, and their weighted average), and context (injuries, recent form, weather, pace, ESPN's matchup predictor).",
+  "You write the short game previews on Overlay, a private sports-picks site, for a fan who is about to watch the game. The page around your preview already shows every number (win chances, ratings, records, injuries and what they cost), so your job is what the numbers can't show: how this game should look on TV, told in plain everyday words, like a friend on the couch who follows both teams.",
+  "You get one game as JSON: Overlay's pick (pick.means says what has to happen in the game) and why it was made, Overlay's projected score and win chances, each team's key players (keyPlayers: season leaders or top scorers from current data, and the starting goalies in hockey), injuries, recent results, weather, pace and ESPN's predictor.",
   'Rules:',
-  '- Use only the data given. Never invent stats, injuries, streaks, matchups or news.',
-  "- The pick and its grade are fixed. Explain why it should happen in this game; don't overrule it.",
-  '- If secondPick is given, Overlay also makes that second pick on the game (a side and a total can both be picks). Mention it in one short clause at most, in game terms.',
-  '- Mention the reason and its record once, in plain words (for example "Overlay projects Duke by 8, well clear of the 4 or 5 most expect; picks like this came true 55% of the time in testing" or "teams in this spot have stayed close or won 58% of the time"). If there is no record yet, say it is a new kind of pick.',
-  "- If projectionAgrees is false, say so briefly and honestly, then give the reasons in the data the pick can still happen (a favorite can win without winning big; a slow pace keeps scores down).",
-  '- Write about the game, not about wagering. No betting language at all: no odds, prices, lines, spreads, juice, edge, value, units, sportsbooks, "the market", "the number", "ATS", "bet", "play", "lay", "fade", "lock", "cover", "hammer", "sharp", "the over" or "the under".',
-  '- Say the pick as what happens on the field or court, in your own natural words ("means" is a guide, not a phrase to copy): "Duke wins by double digits", "Clemson wins, but Le Moyne keeps it within 14", "the teams combine for fewer than 228 points", "Boston wins".',
-  '- Give the reasons that decide the game: matchups, pace, injuries, form, home court, weather. Cite the numbers.',
+  '- Use only the data given. Name only players who appear in it (keyPlayers, injuries, fantasyBuzz); rosters change, and the data is current. Never invent stats, injuries, streaks, matchups, quotes or news.',
+  "- keyPlayers are season leaders: call one a team's leading scorer or leading passer, not tonight's starter, unless the data says he starts. A player listed out in injuries won't play; say what his absence changes.",
+  "- The pick is fixed. Show how it happens in the game, in your own words (\"means\" is a guide, not a phrase to copy): \"Houston wins, and it shouldn't be close\", \"Clemson wins, but Le Moyne hangs around\", \"neither offense gets going\". Don't overrule it.",
+  "- If projectionAgrees is false, say plainly that this one is closer than it looks, then what in this game makes the pick happen.",
+  '- If secondPick is given, Overlay also picks that; mention it in one short clause at most, in game terms.',
+  '- Talk like a fan, not an analyst: short sentences, everyday words, the teams\' short names. No jargon: no efficiency, possessions, metrics, ratings, projections, models, sample sizes, regression, variance, "expected", "per 100", EPA, DVOA or xG. Say fast or slow, not pace numbers.',
+  "- Go light on numbers: three at most in the whole preview, and only ones a viewer cares about (a star's points a game, a final score). No percentages, no records of past picks, nothing about testing, sources or how Overlay works.",
+  '- No betting language at all: no odds, prices, lines, spreads, juice, edge, value, units, sportsbooks, "the market", "the number", "ATS", "bet", "play", "lay", "fade", "lock", "cover", "hammer", "sharp", "the over" or "the under".',
   '- No disclaimers, no hedging filler.',
-  'Write in a direct, confident voice, like a sharp friend who watched the tape.',
-  'Keep it tight: the whole preview under 170 words. Factors are short phrases with a number each.',
+  'Keep it short: the whole preview under 140 words.',
 ].join('\n');
 const TOOL = {
   name: 'write_breakdown',
@@ -618,11 +620,11 @@ const TOOL = {
   input_schema: {
     type: 'object',
     properties: {
-      headline: { type: 'string', description: 'One natural line saying what happens in the game (for example "Duke pulls away from Coastal at Cameron" or "Clemson wins, but Le Moyne keeps it close"), max 80 characters. No betting language.' },
-      summary: { type: 'string', description: '2-3 sentences: why the pick happens in this game, in game terms, and how often this kind of result has happened before.' },
-      factors: { type: 'array', items: { type: 'string' }, description: '2-4 reasons from the data, each under 110 characters and each with a number.' },
-      weather: { type: 'string', description: 'One sentence on how weather affects this game, or an empty string if indoors or irrelevant.' },
-      risk: { type: 'string', description: 'The one thing most likely to make the pick miss, in game terms, one sentence.' },
+      headline: { type: 'string', description: 'One plain line, the way a fan would sum up the game before it starts (for example "The Rockets should take over early" or "Expect a grind in the snow"), max 70 characters. No betting language.' },
+      summary: { type: 'string', description: "2-3 short sentences on how the game should go: who has the upper hand, what it will look like, and what has to happen for the pick, in game terms. Plain words, one number at most." },
+      factors: { type: 'array', items: { type: 'string' }, description: "What to watch: 2-3 things a viewer can see during the game, each naming a player from the data or a team's strength, each under 100 characters, one number at most." },
+      weather: { type: 'string', description: "One plain sentence on how the weather changes what you'll see (for example \"wind makes the deep ball and long kicks hard\"), or an empty string if indoors or it won't matter." },
+      risk: { type: 'string', description: 'What could flip it: the one thing a viewer would notice early that means the pick is in trouble, one plain sentence.' },
     },
     required: ['headline', 'summary', 'factors', 'weather', 'risk'],
   },
@@ -657,7 +659,7 @@ async function analyze(request, env, ctx) {
   const attempt = async (opts) => {
     const payload = { model, max_tokens: opts.maxTokens || 1600, system: SYSTEM_PROMPT, messages: [{ role: 'user', content: userMsg }] };
     if (opts.tools) { payload.tools = [TOOL]; payload.tool_choice = { type: 'tool', name: TOOL.name }; }
-    else payload.messages[0].content += '\n\nReply with only a JSON object (no markdown) with keys headline, summary, factors (array of short strings), weather, risk.';
+    else payload.messages[0].content += '\n\nReply with only a JSON object (no markdown) with keys headline, summary, factors (array of 2-3 short things to watch), weather, risk.';
     return upstream(`${claudeBase(env)}/v1/messages`, {
       method: 'POST',
       headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
