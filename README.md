@@ -1,4 +1,4 @@
-# Overlay — source (v5.4.1)
+# Overlay — source (v5.4.2)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -270,5 +270,10 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   11 TD)"). The weather line is dropped for indoor games. /api/config reports the prompt, and a saved
   write-up's key names it, so a new prompt retires the browser's old write-ups by itself (the client
   waits up to 3 seconds for the config before asking, so it never pays for the same preview twice).
+  5.4.2 (Dec 27): prompt p11. Each "What to watch" item is one short sentence, and the worker cuts
+  anything long at the end of a sentence (or at a word, with an ellipsis), never mid-word (tidy). The
+  weather line shows only when the weather changes the game (weatherMatters: 15+ mph gusts, a 40%+
+  chance of rain or snow, 32 degrees or colder, 90 or hotter, rain, storms, snow, fog or wind in the
+  forecast, or a pick made for the wind); the page header shows the forecast either way.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
