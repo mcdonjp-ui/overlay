@@ -65,6 +65,29 @@ export function hockeyLine(st) {
   return { goalie: false, d: /defense/i.test(k), gp: num(s.GP), pts: num(s.PTS), toi: minutes(s['TOI/G']) };
 }
 
+// 5.3: the same lines from Sleeper's season stats (api.sleeper.com/stats/<sport>/<season>, season totals
+// per player), so its numbers go through the same values as ESPN's.
+export function sleeperBasketballLine(st) {
+  const gp = Number(st && st.gp) || 0;
+  if (!(gp > 0)) return null;
+  const pg = k => (Number(st[k]) || 0) / gp;
+  return { gp, min: pg('min'), pts: pg('pts'), fgm: pg('fgm'), fga: pg('fga'), ftm: pg('ftm'), fta: pg('fta'), oreb: pg('oreb'), dreb: pg('dreb'),
+    ast: pg('ast'), stl: pg('stl'), blk: pg('blk'), pf: pg('pf'), tov: pg('to') };
+}
+export function sleeperHockeyLine(st, pos) {
+  const gp = Number(st && st.gp) || 0;
+  if (!(gp > 0)) return null;
+  if (pos === 'G') {
+    const sa = Number(st.goalie_shots_against) || 0, sv = Number(st.goalie_saves) || 0;
+    return { goalie: true, gp, gs: Number(st.gs) || gp, svp: sa > 0 ? sv / sa : 0, sa };
+  }
+  const pts = st.points != null ? Number(st.points) || 0 : (Number(st.goals) || 0) + (Number(st.assists) || 0);
+  return { goalie: false, d: pos === 'D', gp, pts, toi: (Number(st.minutes_on_ice) || 0) / gp };
+}
+// A player's name for matching across sources: no accents, punctuation or Jr./III.
+export const playerKey = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’`.]/g, '')
+  .replace(/[^a-z0-9]+/g, ' ').trim().replace(/ (jr|sr|ii|iii|iv|v)$/, '');
+
 const gameScore = s => s.pts + 0.4 * s.fgm - 0.7 * s.fga - 0.4 * (s.fta - s.ftm) + 0.7 * s.oreb + 0.3 * s.dreb + s.stl + 0.7 * s.ast + 0.7 * s.blk - 0.4 * s.pf - s.tov;
 export function basketballValue(s, college) {
   if (!s || !(s.gp > 0) || !(s.min > 0)) return 0;
