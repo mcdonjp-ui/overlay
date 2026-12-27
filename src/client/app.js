@@ -1011,11 +1011,13 @@ const buzzText = b => {
   const did = [[add, 'added'], [drop, 'dropped']].filter(d => d[0] > 0).sort((p, q) => q[0] - p[0]).map(d => `${d[1]} ${d[0].toLocaleString()}`);
   return `${b.name} (${b.pos}${b.inj ? `, ${b.inj.toLowerCase()}` : ''}) ${did.join(' and ')} times`;
 };
-// 5.4: who a viewer should know, for Claude's preview. The NBA and NHL list each team's top three
-// healthy scorers from Sleeper's season numbers; everyone else (or when Sleeper's file isn't in) gets
-// ESPN's season leaders. Anyone listed out or doubtful is left off: the injuries say he's missing.
+// 5.4: who a viewer should know, for Claude's preview, and what the list is. The NBA and NHL list each
+// team's top three scorers who aren't ruled out, from Sleeper's season numbers; everyone else (or when
+// Sleeper's file isn't in) gets ESPN's season leaders. Anyone out or doubtful is left off: the injuries
+// say he's missing.
 function keyPlayers(g, side) {
   const lk = g.league, t = g[side], V = (S.raw[lk] || {}).injv || null, out = [];
+  let who = "ESPN's season leaders, minus anyone ruled out";
   const hurt = new Map(injuriesFor(g, side).map(i => [playerKey(i.full || i.name), i.status]));
   const sits = nm => missChance(hurt.get(playerKey(nm))) >= 0.75;
   const tag = nm => { const s = hurt.get(playerKey(nm)); return s && missChance(s) > 0 ? ` (${String(s).toLowerCase()})` : ''; };
@@ -1032,18 +1034,19 @@ function keyPlayers(g, side) {
       }
     }
     out.push(...rows.sort((a, b) => b[0] - a[0]).slice(0, 3).map(r => r[1]));
+    if (out.length) who = "the top scorers who aren't ruled out tonight (a missing star is in the injuries)";
   }
   if (!out.length) {
     const by = new Map();
     for (const l of t.leaders || []) {
       if (l.cat === 'rating' || sits(l.name)) continue; // ESPN's "rating" repeats the other categories
       if (!by.has(l.name)) by.set(l.name, { pos: l.pos, bits: [] });
-      by.get(l.name).bits.push(`${String(l.label || l.cat).toLowerCase()}${l.val ? ` ${l.val}` : ''}`);
+      by.get(l.name).bits.push(`${String(l.label || l.cat).toLowerCase().replace(/ leader$/, '')}${l.val ? ` (${l.val})` : ''}`);
     }
-    for (const [nm, x] of by) out.push(`${nm}${x.pos ? ` (${x.pos})` : ''}: ${x.bits.join('; ')} this season${tag(nm)}`);
+    for (const [nm, x] of by) out.push(`${nm}${x.pos ? ` (${x.pos})` : ''}: team leader in ${x.bits.join(', ')} this season${tag(nm)}`);
   }
   if (lk === 'nhl' && t.goalie && t.goalie.name) out.push(`In goal: ${t.goalie.name} (${t.goalie.status ? String(t.goalie.status).toLowerCase() : 'expected'} starter)`);
-  return out;
+  return { who, players: out };
 }
 // A college basketball roster from ESPN: [id, name, position], kept for a day.
 async function teamRoster(lk, teamId) {
@@ -1869,10 +1872,12 @@ function analysisKey(g) {
   const wx = g.outdoor && g.wx ? `${Math.round((g.wx.temp || 0) / 5)}|${Math.round((g.wx.gust || 0) / 5)}|${Math.round((g.wx.precip || 0) / 25)}` : '-';
   const inj = ['home', 'away'].map(s => ((g.inj && g.inj[s] && g.inj[s].flagged) || []).map(f => f.name + f.status).join(',')).join('/');
   return [g.league, g.id, b ? b.label : '-', b ? b.tier.key : '-', b ? Math.round(b.conf / 5) : '-', m ? Math.round(m.proj.pHome * 50) : '-', pr ? Math.round(pr.home * 20) : '-', wx, inj,
-    b ? b.mv || '-' : '-', b && b.angle ? b.angle.key : '-'].join('|');
+    b ? b.mv || '-' : '-', b && b.angle ? b.angle.key : '-', (S.config && S.config.prompt) || '-'].join('|'); // 5.4.1: and the prompt it was written with
 }
 async function loadAnalysis(g, { force = false } = {}) {
   if (!g || !g.model || g.state !== 'pre') return;
+  // 5.4.1: the saved write-up's key names the prompt, so wait (briefly) for the config that says which.
+  if (!S.config && S.configReady) await Promise.race([S.configReady, new Promise(r => setTimeout(r, 3000))]);
   if (S.config && !S.config.claude) { S.analyses[gkey(g)] = { status: 'nokey' }; afterAnalysis(g); return; }
   if (S.badKey && !force) { S.analyses[gkey(g)] = { status: 'badkey' }; afterAnalysis(g); return; }
   const key = analysisKey(g);
@@ -3747,7 +3752,7 @@ setInterval(() => { if (document.visibilityState === 'visible' && !S.loading) re
   const had = hydrate();
   if (had) { S.hydrated = true; }
   render();
-  getJSON('/api/config').then(r => {
+  S.configReady = getJSON('/api/config').then(r => {
     S.config = r.data; T.on = !!(r.data && r.data.track);
     renderMenu();
     if (S.view === 'track') { renderTabs(); renderMain(); }
