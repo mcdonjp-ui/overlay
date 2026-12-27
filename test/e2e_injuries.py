@@ -1,6 +1,6 @@
 # 4.1: injuries in every sport, player by player. Opens one game per league with a known injury in
 # the mock and checks the injury panel shows what the player costs, and that the projection moved.
-import json, sys
+import json, sys, urllib.request
 from playwright.sync_api import sync_playwright
 BASE = 'http://127.0.0.1:8787'
 notes, problems = [], []
@@ -11,6 +11,23 @@ def open_fold(pg, key):
     if f.count() and not f.first.evaluate('e => e.open'):
         f.first.locator('summary').click()
         pg.wait_for_timeout(250)
+
+def fresh_packet(pg):
+    """5.4: have the mock Claude (re)write the open game's preview and return the packet it got.
+    A saved preview (the worker keeps them) gets a Rewrite, so the packet is always this game's."""
+    url = 'http://127.0.0.1:9911/__calls'
+    n = json.load(urllib.request.urlopen(url))['claude']
+    open_fold(pg, 'claude')
+    wrote = forced = False
+    for _ in range(60):
+        pg.wait_for_timeout(250)
+        c = json.load(urllib.request.urlopen(url))
+        if c['claude'] > n: return c.get('lastPacket') or {}
+        w = pg.locator('.sheet .fold[data-fold=claude] .btn[data-act=analysis]:not([data-force])')  # "Write it up"
+        r = pg.locator('.sheet .fold[data-fold=claude] [data-act=analysis][data-force="1"]')  # "Rewrite", "Try again"
+        if r.count() and not forced: r.first.click(); forced = True
+        elif w.count() and not wrote: w.first.click(); wrote = True
+    return None
 
 # league tab, team abbreviation in the game, injured player, the most he can cost, text his line must show
 # (Romeo Doubs: out the last three of eight games, so half the snaps: 0.6 x 0.5 = 0.30, and the panel says so)
@@ -74,5 +91,22 @@ with sync_playwright() as p:
         if 'Injuries, ' not in adj:
             problems.append(f'{tab}: the projection shows no injury change')
         pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+    # 5.4: the players Claude's preview gets: Sleeper's healthy scorers in the NBA (Aaron Gordon, day-to-day),
+    # never a player who is out (Coby White, Zach Hyman), and ESPN's season leaders when Sleeper has no one
+    kp = {}
+    for tab, abbr in (('NBA', 'DEN'), ('NBA', 'CHI'), ('NHL', 'EDM')):
+        pg.click(f'.tab:has-text("{tab}")'); pg.wait_for_timeout(500)
+        row = pg.locator(f'.game:has(.ab:text-is("{abbr}"))').first
+        if not row.count(): problems.append(f'{tab}: no {abbr} game for the key players check'); continue
+        row.click(); pg.wait_for_selector('.sheet .call')
+        pk = fresh_packet(pg)
+        if pk is None: problems.append(f'{tab} {abbr}: Claude never got this game'); pg.keyboard.press('Escape'); continue
+        kp[f'{tab.lower()} {abbr}'] = (pk.get('keyPlayers') or {}).get(abbr)
+        pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+    notes.append(f'key players: {kp}')
+    if 'Aaron Gordon (PF): 12 points, 6 rebounds and 3 assists a game (day-to-day)' not in (kp.get('nba DEN') or []): problems.append(f'DEN key players miss Sleeper\'s Aaron Gordon line: {kp}')
+    for k, who in (('nba CHI', 'Coby White'), ('nhl EDM', 'Zach Hyman')):
+        if any(who in x for x in kp.get(k) or []): problems.append(f'{k} key players list {who}, who is out: {kp}')
+    if not any('Connor McDavid' in x for x in kp.get('nhl EDM') or []): problems.append(f'EDM key players miss ESPN\'s leader Connor McDavid: {kp}')
     b.close()
 print(json.dumps({'notes': notes, 'problems': problems}, indent=2, ensure_ascii=False))

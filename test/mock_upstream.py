@@ -28,7 +28,7 @@ def T(tid, abbr, location, name, color, alt, strength, display=None, short=None,
 NFL = {t['abbr']: t for t in [
     T(12, 'KC', 'Kansas City', 'Chiefs', 'e31837', 'ffb612', 6.5, short='Chiefs', leaders=[('passingLeader', 'Patrick Mahomes', 'QB'), ('rushingLeader', 'Isiah Pacheco', 'RB'), ('receivingLeader', 'Rashee Rice', 'WR')]),
     T(20, 'NYJ', 'New York', 'Jets', '115740', 'ffffff', -5.0, short='Jets', leaders=[('passingLeader', 'Justin Fields', 'QB')]),
-    T(1, 'ATL', 'Atlanta', 'Falcons', 'a71930', '000000', 0.5, short='Falcons', leaders=[('passingLeader', 'Michael Penix Jr.', 'QB'), ('rushingLeader', 'Bijan Robinson', 'RB'), ('receivingLeader', 'Drake London', 'WR')]),
+    T(1, 'ATL', 'Atlanta', 'Falcons', 'a71930', '000000', 0.5, short='Falcons', leaders=[('passingLeader', 'Michael Penix Jr.', 'QB', '2,950 YDS, 18 TD'), ('rushingLeader', 'Bijan Robinson', 'RB', '1,210 YDS, 11 TD'), ('receivingLeader', 'Drake London', 'WR', '1,045 YDS, 7 TD')]),
     T(4, 'CIN', 'Cincinnati', 'Bengals', 'fb4f14', '000000', 1.5, short='Bengals', leaders=[('passingLeader', 'Joe Burrow', 'QB')]),
     T(6, 'DAL', 'Dallas', 'Cowboys', '002a5c', 'b0b7bc', -1.0, short='Cowboys', leaders=[('passingLeader', 'Dak Prescott', 'QB')]),
     T(11, 'IND', 'Indianapolis', 'Colts', '003b75', 'ffffff', 2.0, short='Colts', leaders=[('passingLeader', 'Daniel Jones', 'QB')]),
@@ -250,7 +250,7 @@ def event_json(g):
         'id': t['id'], 'homeAway': side, 'score': str(sc if sc is not None else 0), 'team': team_obj(t, g['lg']),
         'records': [{'name': 'overall', 'abbreviation': 'Game', 'type': 'total', 'summary': records(t, g['lg'])}],
         'curatedRank': {'current': t['rank'] or 99},
-        'leaders': [{'name': cat, 'displayName': cat, 'leaders': [{'displayValue': '', 'athlete': {'id': '1', 'displayName': nm, 'position': {'abbreviation': pos}}}]} for cat, nm, pos in t['leaders']],
+        'leaders': [{'name': L[0], 'displayName': re.sub(r'(?<!^)([A-Z])', r' \1', L[0]).title(), 'leaders': [{'displayValue': L[3] if len(L) > 3 else '', 'athlete': {'id': '1', 'displayName': L[1], 'position': {'abbreviation': L[2]}}}]} for L in t['leaders']],  # 5.4: (category, name, position[, season numbers])
     }
     sc = g['score'] or (None, None)
     st = {'pre': ('pre', False, 'Scheduled', g['when'].strftime('%-m/%-d - %-I:%M %p CT')), 'in': ('in', False, 'In Progress', g['detail']), 'post': ('post', True, 'Final', 'Final')}[g['state']]

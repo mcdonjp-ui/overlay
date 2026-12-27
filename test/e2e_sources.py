@@ -12,6 +12,23 @@ def open_fold(pg, key):
         f.first.locator('summary').click()
         pg.wait_for_timeout(250)
 
+def fresh_packet(pg):
+    """5.4: have the mock Claude (re)write the open game's preview and return the packet it got.
+    A saved preview (the worker keeps them) gets a Rewrite, so the packet is always this game's."""
+    url = 'http://127.0.0.1:9911/__calls'
+    n = json.load(urllib.request.urlopen(url))['claude']
+    open_fold(pg, 'claude')
+    wrote = forced = False
+    for _ in range(60):
+        pg.wait_for_timeout(250)
+        c = json.load(urllib.request.urlopen(url))
+        if c['claude'] > n: return c.get('lastPacket') or {}
+        w = pg.locator('.sheet .fold[data-fold=claude] .btn[data-act=analysis]:not([data-force])')  # "Write it up"
+        r = pg.locator('.sheet .fold[data-fold=claude] [data-act=analysis][data-force="1"]')  # "Rewrite", "Try again"
+        if r.count() and not forced: r.first.click(); forced = True
+        elif w.count() and not wrote: w.first.click(); wrote = True
+    return None
+
 BASE = 'http://127.0.0.1:8787'
 notes, problems = [], []
 EXPECT = {
@@ -88,10 +105,31 @@ with sync_playwright() as p:
     pg.wait_for_selector('.sheet .call')
     open_fold(pg, 'claude')
     pg.wait_for_selector('.brk-head, .brk p', timeout=15000)
+    calls = json.load(urllib.request.urlopen('http://127.0.0.1:9911/__calls'))
+    pk = calls.get('lastPacket') or {}
     pg.keyboard.press('Escape')
+    # 5.4: the preview is for a viewer: a "What to watch" list, and each team's key players in the packet
+    # (ATL: ESPN's season leaders with their numbers; Michael Penix Jr. is out, so he's left off)
+    pg.click('.tab:has-text("NFL")'); pg.wait_for_timeout(500)
+    row = pg.locator('.game:has(.ab:text-is("ATL"))').first
+    if row.count():
+        row.click(); pg.wait_for_selector('.sheet .call')
+        atl = fresh_packet(pg) or {}
+        try:
+            pg.wait_for_selector('.sheet .brk .watch > b', timeout=15000)
+            watch = pg.locator('.sheet .brk .watch > b').first.inner_text()
+            if watch != 'What to watch': problems.append(f'the preview has no "What to watch" list: {watch!r}')
+        except Exception:
+            problems.append('no "What to watch" list in the ATL preview')
+        kp = atl.get('keyPlayers') or {}
+        notes.append('ATL game key players: ' + json.dumps(kp))
+        if not any('Bijan Robinson (RB): rushing leader 1,210 YDS, 11 TD this season' in x for x in kp.get('ATL') or []): problems.append(f'ATL key players miss Bijan Robinson with his numbers: {kp}')
+        if any('Penix' in x for x in kp.get('ATL') or []): problems.append(f'ATL key players list Michael Penix Jr., who is out: {kp}')
+        if len(kp) != 2: problems.append(f'the packet should list key players for both teams: {kp}')
+        pg.keyboard.press('Escape')
+    else:
+        problems.append('no ATL game for the key players check')
     b.close()
-calls = json.load(urllib.request.urlopen('http://127.0.0.1:9911/__calls'))
-pk = calls.get('lastPacket') or {}
 notes.append('packet keys: ' + ', '.join(sorted(pk.keys())))
 notes.append('packet pick: ' + json.dumps(pk.get('pick')))
 notes.append('packet sources: ' + json.dumps((pk.get('model') or {}).get('sources'))[:300])
