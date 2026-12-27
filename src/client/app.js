@@ -227,7 +227,8 @@ function parseEvent(ev, lk) {
       color: t.team.color || '', alt: t.team.alternateColor || '', logo: t.team.logo || (t.team.logos && t.team.logos[0] && t.team.logos[0].href) || '',
       record: (rec && rec.summary) || '', rank: rank && rank < 99 ? rank : null,
       score: t.score != null && t.score !== '' && Number.isFinite(Number(t.score)) ? Number(t.score) : null,
-      leaders: (t.leaders || []).map(l => ({ cat: l.name, name: (l.leaders && l.leaders[0] && l.leaders[0].athlete && l.leaders[0].athlete.displayName) || '' })).filter(l => l.name),
+      // ESPN's season leaders before the game (5.4: with the category's name, position and numbers, for Claude's preview)
+      leaders: (t.leaders || []).map(l => { const x = l.leaders && l.leaders[0], at = x && x.athlete; return { cat: l.name, label: l.displayName || l.shortDisplayName || '', name: (at && at.displayName) || '', pos: (at && at.position && at.position.abbreviation) || '', val: (x && x.displayValue) || '' }; }).filter(l => l.name),
       goalie: lk === 'nhl' ? goalieOf(t) : null, // 5.2: ESPN's expected or confirmed starter
       team: { displayName: t.team.displayName, shortDisplayName: t.team.shortDisplayName, location: t.team.location, name: t.team.name },
     };
@@ -1010,6 +1011,40 @@ const buzzText = b => {
   const did = [[add, 'added'], [drop, 'dropped']].filter(d => d[0] > 0).sort((p, q) => q[0] - p[0]).map(d => `${d[1]} ${d[0].toLocaleString()}`);
   return `${b.name} (${b.pos}${b.inj ? `, ${b.inj.toLowerCase()}` : ''}) ${did.join(' and ')} times`;
 };
+// 5.4: who a viewer should know, for Claude's preview. The NBA and NHL list each team's top three
+// healthy scorers from Sleeper's season numbers; everyone else (or when Sleeper's file isn't in) gets
+// ESPN's season leaders. Anyone listed out or doubtful is left off: the injuries say he's missing.
+function keyPlayers(g, side) {
+  const lk = g.league, t = g[side], V = (S.raw[lk] || {}).injv || null, out = [];
+  const hurt = new Map(injuriesFor(g, side).map(i => [playerKey(i.full || i.name), i.status]));
+  const sits = nm => missChance(hurt.get(playerKey(nm))) >= 0.75;
+  const tag = nm => { const s = hurt.get(playerKey(nm)); return s && missChance(s) > 0 ? ` (${String(s).toLowerCase()})` : ''; };
+  if ((lk === 'nba' || lk === 'nhl') && V && V.slp) {
+    const team = slpTeam(lk, t.abbr), least = Math.max(3, 0.25 * teamGames(t.record)), rows = [];
+    for (const list of V.slp.byKey.values()) for (const e of list) {
+      if (e.team !== team || missChance(e.inj) >= 0.75 || sits(e.name)) continue;
+      if (lk === 'nba') {
+        const s = sleeperBasketballLine(e.st);
+        if (s && s.gp >= least) rows.push([s.pts, `${e.name} (${e.pos}): ${fmtNum(s.pts)} points, ${fmtNum(s.oreb + s.dreb)} rebounds and ${fmtNum(s.ast)} assists a game${tag(e.name)}`]);
+      } else {
+        const s = sleeperHockeyLine(e.st, e.pos);
+        if (s && !s.goalie && s.gp >= least) rows.push([s.pts / s.gp, `${e.name} (${e.pos}): ${s.pts} points in ${s.gp} games${tag(e.name)}`]);
+      }
+    }
+    out.push(...rows.sort((a, b) => b[0] - a[0]).slice(0, 3).map(r => r[1]));
+  }
+  if (!out.length) {
+    const by = new Map();
+    for (const l of t.leaders || []) {
+      if (l.cat === 'rating' || sits(l.name)) continue; // ESPN's "rating" repeats the other categories
+      if (!by.has(l.name)) by.set(l.name, { pos: l.pos, bits: [] });
+      by.get(l.name).bits.push(`${String(l.label || l.cat).toLowerCase()}${l.val ? ` ${l.val}` : ''}`);
+    }
+    for (const [nm, x] of by) out.push(`${nm}${x.pos ? ` (${x.pos})` : ''}: ${x.bits.join('; ')} this season${tag(nm)}`);
+  }
+  if (lk === 'nhl' && t.goalie && t.goalie.name) out.push(`In goal: ${t.goalie.name} (${t.goalie.status ? String(t.goalie.status).toLowerCase() : 'expected'} starter)`);
+  return out;
+}
 // A college basketball roster from ESPN: [id, name, position], kept for a day.
 async function teamRoster(lk, teamId) {
   const key = `ov:ros:${lk}:${teamId}`, c = LS.get(key);
@@ -1562,9 +1597,10 @@ function pruneSnaps() {
       const k = localStorage.key(i);
       if (!k || !k.startsWith('ov:')) continue;
       // Breakdowns saved before 2.2.1 could hold a half-written answer; drop them.
-      // Breakdowns from before 3.0.0 were written with betting language; drop them too.
-      if (/^ov:anag?2?:/.test(k) || /^ov:(snaps2?|cov):/.test(k)) { localStorage.removeItem(k); continue; } // (and 4.1's earlier snap-count and injury-report caches)
-      if (!(k.startsWith('ov:snap:') || k.startsWith('ov:sum:') || k.startsWith('ov:ana3:') || k.startsWith('ov:anag3:') || k.startsWith('ov:ath:') || k.startsWith('ov:ros:'))) continue;
+      // Breakdowns from before 3.0.0 were written with betting language; drop them too, and (5.4) the
+      // number-heavy ones from before the plain-language previews.
+      if (/^ov:anag?[23]?:/.test(k) || /^ov:(snaps2?|cov):/.test(k)) { localStorage.removeItem(k); continue; } // (and 4.1's earlier snap-count and injury-report caches)
+      if (!(k.startsWith('ov:snap:') || k.startsWith('ov:sum:') || k.startsWith('ov:ana4:') || k.startsWith('ov:anag4:') || k.startsWith('ov:ath:') || k.startsWith('ov:ros:'))) continue;
       const v = LS.get(k);
       if (!v || !v.at || v.at < (k.startsWith('ov:snap:') ? Date.now() - 12 * 86400e3 : cut)) localStorage.removeItem(k);
     }
@@ -1801,6 +1837,8 @@ function analysisPacket(g) {
     league: L.label, start: g.date, venue: g.venue + (g.neutral ? ' (neutral site)' : ''), indoor: g.indoor,
     away: { team: A.name, abbr: A.abbr, record: A.record, rank: A.rank },
     home: { team: H.name, abbr: H.abbr, record: H.record, rank: H.rank },
+    occasion: g.note || undefined, // a bowl's or playoff round's name
+    keyPlayers: { [A.abbr]: keyPlayers(g, 'away'), [H.abbr]: keyPlayers(g, 'home') }, // 5.4: who to watch
     model: m ? {
       projectedScore: m.proj.homePts != null ? `${H.abbr} ${m.proj.homePts} - ${A.abbr} ${m.proj.awayPts}` : null,
       projectedMarginHome: m.proj.margin, projectedTotal: m.proj.total,
@@ -1838,12 +1876,12 @@ async function loadAnalysis(g, { force = false } = {}) {
   if (S.config && !S.config.claude) { S.analyses[gkey(g)] = { status: 'nokey' }; afterAnalysis(g); return; }
   if (S.badKey && !force) { S.analyses[gkey(g)] = { status: 'badkey' }; afterAnalysis(g); return; }
   const key = analysisKey(g);
-  const lsKey = `ov:ana3:${key}`;
+  const lsKey = `ov:ana4:${key}`; // 5.4: the plain-language previews (prompt p9)
   const cur = S.analyses[gkey(g)];
   if (!force && cur && cur.key === key && (cur.status === 'ok' || cur.status === 'loading')) return;
   if (!force) {
     const cached = LS.get(lsKey);
-    if (cached && cached.data) { S.analyses[gkey(g)] = { status: 'ok', key, data: cached.data }; LS.set(`ov:anag3:${gkey(g)}`, { key, data: cached.data, at: Date.now() }); afterAnalysis(g); return; }
+    if (cached && cached.data) { S.analyses[gkey(g)] = { status: 'ok', key, data: cached.data }; LS.set(`ov:anag4:${gkey(g)}`, { key, data: cached.data, at: Date.now() }); afterAnalysis(g); return; }
   }
   S.analyses[gkey(g)] = { status: 'loading', key };
   afterAnalysis(g);
@@ -1857,7 +1895,7 @@ async function loadAnalysis(g, { force = false } = {}) {
     if (r.status === 503 && body && body.error === 'no_claude_key') { S.analyses[gkey(g)] = { status: 'nokey', key }; }
     else if (r.status === 401 && body && body.error === 'claude') { S.badKey = true; S.analyses[gkey(g)] = { status: 'badkey', key }; }
     else if (!r.ok || !body) throw new Error((body && (body.message || body.error)) || `HTTP ${r.status}`);
-    else { S.analyses[gkey(g)] = { status: 'ok', key, data: body }; LS.set(lsKey, { data: body, at: Date.now() }); LS.set(`ov:anag3:${gkey(g)}`, { key, data: body, at: Date.now() }); }
+    else { S.analyses[gkey(g)] = { status: 'ok', key, data: body }; LS.set(lsKey, { data: body, at: Date.now() }); LS.set(`ov:anag4:${gkey(g)}`, { key, data: body, at: Date.now() }); }
   } catch (e) {
     S.analyses[gkey(g)] = { status: 'error', key, error: e.message };
   }
@@ -1875,7 +1913,7 @@ function sameBet(key, g) {
 function heroBreakdown(g) {
   const a = S.analyses[gkey(g)];
   if (a && a.status === 'ok' && a.data && sameBet(a.key, g)) return a.data;
-  const c = LS.get(`ov:anag3:${gkey(g)}`);
+  const c = LS.get(`ov:anag4:${gkey(g)}`);
   return c && c.data && sameBet(c.key, g) ? c.data : null;
 }
 // The best bet gets its breakdown fetched up front, so the top of the page already says why.
@@ -3242,7 +3280,7 @@ function breakdownInner(g) {
   const a = S.analyses[gkey(g)];
   let inner;
   if (!g.model) return '';
-  if (!a) inner = `<p class="note">Claude reads this game’s numbers and writes up who should win and why.</p><div><button class="btn" data-act="analysis">Write it up</button></div>`;
+  if (!a) inner = `<p class="note">Claude writes a plain-English preview: how the game should go, who to watch and what could flip it.</p><div><button class="btn" data-act="analysis">Write it up</button></div>`;
   else if (a.status === 'loading') inner = `<div class="sk sk-line" style="width:70%;height:18px"></div><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line" style="width:84%"></div><div class="sk sk-line" style="width:60%"></div>`;
   else if (a.status === 'nokey') inner = `<p class="note">Claude breakdowns are off. Add <b>ANTHROPIC_API_KEY</b> as a secret on your Cloudflare worker to turn them on.</p>`;
   else if (a.status === 'badkey') inner = `<p class="note">Cloudflare has an <b>ANTHROPIC_API_KEY</b> saved, but Claude rejected it as not valid. Replace it with an API key from platform.claude.com and the written breakdowns turn on.</p>`;
@@ -3250,7 +3288,7 @@ function breakdownInner(g) {
   else {
     const d = a.data || {};
     const wxIcon = g.outdoor && g.wx ? `<span class="wx"><span class="${wxKind(g.wx)}">${WX[wxKind(g.wx)]}</span></span>` : '';
-    inner = `<div class="brk">${d.headline ? `<h4 class="brk-head">${esc(d.headline)}</h4>` : ''}${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${(d.factors || []).length ? `<ul>${d.factors.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}${d.weather ? `<div class="wxnote">${wxIcon}<span>${esc(d.weather)}</span></div>` : ''}${d.risk ? `<div class="flip"><b>What could flip it</b><span>${esc(d.risk)}</span></div>` : ''}</div>
+    inner = `<div class="brk">${d.headline ? `<h4 class="brk-head">${esc(d.headline)}</h4>` : ''}${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${(d.factors || []).length ? `<div class="watch"><b>What to watch</b><ul>${d.factors.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}${d.weather ? `<div class="wxnote">${wxIcon}<span>${esc(d.weather)}</span></div>` : ''}${d.risk ? `<div class="flip"><b>What could flip it</b><span>${esc(d.risk)}</span></div>` : ''}</div>
       <div class="brk-foot">${IC.spark}<span>Written by Claude${d.cached ? ' · saved' : ''}</span><button data-act="analysis" data-force="1">Rewrite</button></div>`;
   }
   return inner;

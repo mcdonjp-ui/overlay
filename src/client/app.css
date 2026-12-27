@@ -650,6 +650,7 @@ figure.trk-chart { position: relative; margin: 20px 0 0; padding-top: 16px; bord
 .brk-head { font: 700 19px/1.25 var(--font); letter-spacing: -0.02em; margin: 0 0 8px; text-wrap: balance; }
 .brk p { margin: 0 0 14px; color: var(--ink); font-size: 15.5px; line-height: 1.55; max-width: 65ch; }
 .brk ul { margin: 0 0 14px; padding: 0; list-style: none; display: grid; gap: 9px; }
+.brk .watch > b { display: block; margin: 0 0 8px; color: var(--ink); font-size: 12.5px; }
 .brk li { display: flex; gap: 10px; font-size: 14.5px; color: var(--ink-2); line-height: 1.45; }
 .brk li::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--hl); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 22%, transparent); margin-top: 6px; }
 .brk .wxnote { display: flex; gap: 10px; font-size: 14.5px; color: var(--ink-2); line-height: 1.45; margin: 0 0 14px; }
