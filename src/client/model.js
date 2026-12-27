@@ -533,7 +533,7 @@ export function projectGame(input) {
   const proj = {
     homePts: homePts != null ? r1(homePts) : null, awayPts: awayPts != null ? r1(awayPts) : null,
     margin: r1(margin), total: total != null && ens.total != null ? r1(total) : null,
-    pHome, pAway: 1 - pHome, goalie: out.goalie || null,
+    pHome, pAway: 1 - pHome, goalie: out.goalie || null, starters: out.starters || null,
     fairMl: { home: probToAm(pHome), away: probToAm(1 - pHome) },
     fairSpreadHome: half(-margin), pace: out.pace || null, trust, lgBase: out.lgBase ?? null, model,
     parts: parts.map(p => ({ key: p.key, label: p.label, margin: Number.isFinite(p.margin) ? r1(p.margin) : null, total: Number.isFinite(p.total) ? r1(p.total) : null })),

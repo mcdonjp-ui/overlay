@@ -3231,10 +3231,9 @@ function projInner(g) {
     p.adj.injHome ? [`Injuries, ${H}`, signed(p.adj.injHome)] : null,
     p.adj.injAway ? [`Injuries, ${A}`, signed(p.adj.injAway)] : null,
     p.adj.weather ? ['Weather, on the total', signed(p.adj.weather)] : null,
-    // 5.2: tonight's starting goalies (hockey)
-    ...(p.goalie ? [[`Goalie, ${A}`, `${p.goalie.away.name}${p.goalie.away.status ? ` (${p.goalie.away.status.toLowerCase()})` : ''}`],
-      [`Goalie, ${H}`, `${p.goalie.home.name}${p.goalie.home.status ? ` (${p.goalie.home.status.toLowerCase()})` : ''}`],
-      ['Goalies, in our number', `${signed(p.goalie.adj, 2)} ${H}`]] : []),
+    // 5.2: tonight's starting goalies (hockey; shown, not counted since 5.2.1)
+    ...(p.starters ? [[`Goalie, ${A}`, `${p.starters.away.name}${p.starters.away.status ? ` (${p.starters.away.status.toLowerCase()})` : ''}`],
+      [`Goalie, ${H}`, `${p.starters.home.name}${p.starters.home.status ? ` (${p.starters.home.status.toLowerCase()})` : ''}`]] : []),
   ].filter(Boolean);
   const b = m.best, unitD = 1;
   const by = x => (x == null ? '<span class="muted">–</span>' : Math.abs(x) < 0.05 ? 'Even' : `${esc(x > 0 ? H : A)} ${fmtNum(Math.abs(x), unitD)}`);
@@ -3452,15 +3451,15 @@ function howPicks() {
     <p>The games everyone is watching always get a pick: every NFL game, every bowl and Playoff game, every game on a national network (ESPN, ABC, CBS, FOX, NBC, TNT and the like), and college games between ranked teams. When the sources don’t agree on one, it’s our number’s side at ★. In college basketball it’s the sources’ side instead: when the two disagreed, the sources were right more often.</p>
     <h4 class="how-h">What earns ★★ and ★★★</h4>
     <div class="how-tbl-wrap"><table class="how-tbl"><thead><tr><th scope="col"><span class="vh">Sport</span></th><th scope="col">${lv('solid')}</th><th scope="col">${lv('strong')}</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="menu-note how-tbl-note">“Won 57% of 483” means picks like it won 57% of 483 past games we tested, against DraftKings’ early lines (college basketball totals: the final lines). The edge is mostly in ★★ and ★★★. A few bets that lost in tests are left out even when the sources agree (unless it’s a major game): college basketball favorites less than 3 points off, ★ college basketball sides unless the sources are 2+ points better than the line too, bowl games 7+ points off, NBA picks from our rating alone, NBA totals, regular-season college football, and hockey underdogs past +150. NFL sides stay at ★: every version was a coin flip against the final line. College basketball underdogs of +20 or more stay at ★.</p>
+    <p class="menu-note how-tbl-note">“Won 57% of 483” means picks like it won 57% of 483 past games we tested, against DraftKings’ early lines (college basketball totals: the final lines). The edge is mostly in ★★ and ★★★. A few bets that lost in tests are left out even when the sources agree (unless it’s a major game): college basketball favorites less than 3 points off, ★ college basketball sides unless the sources are 2+ points better than the line too, bowl games under 3 or 7+ points off, NBA picks from our rating alone, NBA totals, regular-season college football, and hockey picks that aren’t favorites. NFL sides stay at ★: every version was a coin flip against the final line. College basketball underdogs of +20 or more stay at ★.</p>
     <h4 class="how-h">Totals</h4>
     <p>Totals picks come from our own totals rating for each team, built from the points it scores and allows, adjusted for who it played. College basketball picks a total only when DraftKings’ total has moved toward ours since it opened, which means the market agrees with us: ★ at 2 to 4 points off, ★★ at 4 to 6. Further off is no pick, because a gap that big usually means news our number doesn’t have. NBA totals are off: they lost against the final totals. NFL totals are picked only in the wind, because no team rating beat NFL totals in 21 seasons; wind did. Hockey and college football don’t get totals picks: nothing beat the line there.</p>
     <h4 class="how-h">Why the sports are different</h4>
     <ul class="how-why">
       <li><b>Points matter more in some sports.</b> Lots of NFL games end on exactly 3 or 7, so 2.5 points is a big gap.</li>
       <li><b>The NBA is the sharpest.</b> No plain gap between our number and DraftKings’ held up there, so NBA picks come only from shooting luck (★★), which beat even DraftKings’ final lines in tests.</li>
-      <li><b>College football bowls are a toss-up.</b> Players skip bowls for the NFL draft or transfer, and DraftKings’ line knows it. Bowls where our number was 3 to 7 points off won 28 of 50; further off lost.</li>
-      <li><b>Hockey is its own thing.</b> Nothing beat the puck line or the totals, so hockey picks the moneyline, and only favorites get ★★. Our number counts tonight’s starting goalies, from ESPN’s expected and confirmed starters.</li>
+      <li><b>College football bowls are a toss-up.</b> Players skip bowls for the NFL draft or transfer, and DraftKings’ line knows it. Bowls where our number was 3 to 7 points off won 33 of 58; further off lost.</li>
+      <li><b>Hockey is its own thing.</b> Nothing beat the puck line or the totals, so hockey picks only moneyline favorites (★★). Each game page lists the starting goalies, from ESPN’s expected and confirmed starters.</li>
       <li><b>Earlier is better.</b> Our edge is biggest against DraftKings’ early lines, so look early. The exception is college basketball totals: they now wait for the total to move toward ours, and those won 54% (2 to 4 points off) and 62% (4 to 6) even against the final total.</li>
     </ul>
     <h4 class="how-h">The sources</h4>
