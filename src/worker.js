@@ -13,9 +13,9 @@
 
 /*__ASSETS__*/
 
-const VERSION = '5.4.1';
+const VERSION = '5.4.2';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
-const PROMPT_VERSION = 'p10';
+const PROMPT_VERSION = 'p11';
 
 const LEAGUES = {
   nfl:   { espn: 'football/nfl',                       odds: 'americanfootball_nfl' },
@@ -597,7 +597,7 @@ function oddsResponse(rec, state, note) {
 }
 
 // ------------------------------------------------------------------ Claude breakdowns (cached)
-// 5.4 (p9): a preview for someone about to watch the game. The page around it already shows every
+// 5.4 (p9-p11): a preview for someone about to watch the game. The page around it already shows every
 // number, so the write-up tells the story in plain words: how the game should go, who to watch, what
 // to look for, and what has to happen for the pick. Players come only from the packet (current data).
 const SYSTEM_PROMPT = [
@@ -623,13 +623,37 @@ const TOOL = {
     properties: {
       headline: { type: 'string', description: 'One plain line, the way a fan would sum up the game before it starts (for example "The Rockets should take over early" or "Expect a grind in the snow"), max 70 characters. No betting language.' },
       summary: { type: 'string', description: "2-3 short sentences on how the game should go: who has the upper hand, what it will look like, and what has to happen for the pick, in game terms. Plain words, one number at most." },
-      factors: { type: 'array', items: { type: 'string' }, description: "What to watch: 2-3 things a viewer can see during the game, each one short sentence under 100 characters naming a player from the data or a team's strength, one number at most." },
-      weather: { type: 'string', description: "One plain sentence on how the weather changes what you'll see (for example \"wind makes the deep ball and long kicks hard\"), or an empty string if indoors or it won't matter." },
+      factors: { type: 'array', items: { type: 'string' }, description: "What to watch: 2-3 things a viewer can see during the game. Each is ONE short sentence (under 100 characters) naming a player from the data or a team's strength, one number at most." },
+      weather: { type: 'string', description: "Only if wind, rain, snow, heat or cold will change how the game looks: one plain sentence on what you'll see (for example \"wind makes the deep ball and long kicks hard\"). Otherwise an empty string; the page already shows the forecast." },
       risk: { type: 'string', description: 'What could flip it: the one thing a viewer would notice early that means the pick is in trouble, one plain sentence.' },
     },
     required: ['headline', 'summary', 'factors', 'weather', 'risk'],
   },
 };
+
+// 5.4.2: long text is cut at the end of a sentence (or else at a word, with an ellipsis), never mid-word.
+// "St.", "Jr." and initials don't end a sentence.
+const NOT_END = /(?:^|[\s.(])(?:St|Jr|Sr|Mr|Dr|Mt|Ft|vs|No|[A-Z])\.$/;
+function tidy(s, n) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  if (t.length <= n) return t;
+  const head = t.slice(0, n + 1);
+  let end = -1;
+  for (const m of head.matchAll(/[.!?](?=\s)/g)) if (m.index < n && !NOT_END.test(head.slice(0, m.index + 1))) end = m.index;
+  if (end >= n * 0.4) return head.slice(0, end + 1);
+  const cut = t.slice(0, n - 1), sp = cut.lastIndexOf(' ');
+  return (sp > n * 0.5 ? cut.slice(0, sp) : cut).replace(/[\s,;:(\u2013\u2014-]+$/, '') + '\u2026';
+}
+// 5.4.2: the weather line only when the weather changes how the game looks (the page header shows the
+// forecast anyway): gusts of 15+ mph, a 40%+ chance of rain or snow, freezing or 90-degree heat, rain,
+// storms, snow, fog or wind in the forecast, or a pick made for the wind.
+function weatherMatters(packet) {
+  const w = packet && packet.weather;
+  if (!w || typeof w !== 'object') return false;
+  const n = k => (w[k] == null || w[k] === '' ? NaN : Number(w[k]));
+  return n('windGustMph') >= 15 || n('precipChancePct') >= 40 || n('tempF') <= 32 || n('tempF') >= 90
+    || /rain|storm|snow|fog|wind/i.test(String(w.conditions || '')) || /wind/i.test(JSON.stringify(packet.pick || {}));
+}
 
 async function analyze(request, env, ctx) {
   if (!env.ANTHROPIC_API_KEY) return json({ error: 'no_claude_key' }, 503);
@@ -692,13 +716,12 @@ async function analyze(request, env, ctx) {
     try { const r2 = await attempt({ tools: useTools, maxTokens: 3200 }); if (r2.ok) { j = await r2.json(); out = parseBreakdown(j) || out; } } catch {}
   }
   if (!out || !(out.headline || out.summary)) return json({ error: 'claude_parse', message: 'Claude answered in a shape the site could not read', stop: j.stop_reason, tried }, 502);
-  const clip = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
   const rec = {
-    headline: clip(out.headline, 120),
-    summary: clip(out.summary, 900),
-    factors: (Array.isArray(out.factors) ? out.factors : []).map(f => clip(f, 200)).filter(Boolean).slice(0, 4),
-    weather: packet.weather && typeof packet.weather === 'object' ? clip(out.weather, 220) : '', // 5.4.1: nothing to say indoors
-    risk: clip(out.risk, 240),
+    headline: tidy(out.headline, 120),
+    summary: tidy(out.summary, 900),
+    factors: (Array.isArray(out.factors) ? out.factors : []).map(f => tidy(f, 200)).filter(Boolean).slice(0, 4),
+    weather: weatherMatters(packet) ? tidy(out.weather, 220) : '', // 5.4.1: nothing to say indoors; 5.4.2: or in mild weather
+    risk: tidy(out.risk, 240),
     model, at: Date.now(),
   };
   memSet(cacheKey, rec);
