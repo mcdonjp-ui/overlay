@@ -13,7 +13,7 @@
 
 /*__ASSETS__*/
 
-const VERSION = '5.2.1';
+const VERSION = '5.3.0';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const PROMPT_VERSION = 'p8';
 
@@ -98,6 +98,7 @@ async function route(request, env, ctx) {
     if (path === '/api/src/covers') return coversInjuries(url, env);
     if (path === '/api/src/wind') return windForecast(url, env);
     if (path === '/api/src/cbbdata') return cbbdataData(url, env);
+    if (path === '/api/src/sleeper') return sleeperData(url, env);
     if (path === '/api/cbbdata/status') return cbbdataStatus(env);
     if (path === '/api/cbbdata/connect' && method === 'POST') return cbbdataConnect(request, env);
     if (path === '/api/odds') return odds(url, env, ctx);
@@ -299,6 +300,27 @@ async function passthrough(u, maxAge, type = 'application/json; charset=utf-8', 
   return new Response(r.body, {
     headers: { 'content-type': type, 'cache-control': `private, max-age=${maxAge}`, ...SEC_HEADERS },
   });
+}
+
+// ------------------------------------------------------------------ Sleeper (5.3)
+// Sleeper's free fantasy data (no account or key): every player's season numbers with his injury
+// status, one file a sport (kind=stats; the NFL's only for quarterbacks, backs and receivers), and the
+// NFL players fantasy managers added or dropped most in the last day (kind=trending). Streamed through
+// unparsed, so the page's browser cache keeps it (stats 6 hours, trending 30 minutes).
+const sleeperBase = env => base(env, 'SLEEPER_BASE', 'https://api.sleeper.com');
+const sleeperV1Base = env => base(env, 'SLEEPER_V1_BASE', 'https://api.sleeper.app/v1');
+function sleeperData(url, env) {
+  const sport = url.searchParams.get('sport'), kind = url.searchParams.get('kind');
+  if (!['nfl', 'nba', 'nhl'].includes(sport)) return json({ error: 'bad_request' }, 400);
+  if (kind === 'trending') {
+    const type = url.searchParams.get('type') === 'drop' ? 'drop' : 'add';
+    if (sport !== 'nfl') return json({ error: 'bad_request' }, 400);
+    return passthrough(`${sleeperV1Base(env)}/players/nfl/trending/${type}?lookback_hours=24&limit=100`, 1800);
+  }
+  const season = url.searchParams.get('season') || '';
+  if (kind !== 'stats' || !/^20\d\d$/.test(season)) return json({ error: 'bad_request' }, 400);
+  const pos = sport === 'nfl' ? '&position[]=QB&position[]=RB&position[]=WR&position[]=TE' : '';
+  return passthrough(`${sleeperBase(env)}/stats/${sport}/${season}?season_type=regular${pos}`, 21600);
 }
 
 // ------------------------------------------------------------------ independent ratings
