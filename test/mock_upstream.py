@@ -606,6 +606,33 @@ def athlete_stats(path, ath):
                             'statistics': [{'season': {'year': SEASON_END}, 'stats': [str(gp), str(gp), str(mn), f'{round(fga * 0.48, 1)}-{fga}', '48', '1-3', '33', '4-5', '80', '1.2', '4.5', '5.7', '4.1', '0.5', '1.1', '2.2', '2.0', str(pts)]}]}]}
 
 
+# 5.3: Sleeper's season stats (totals) and NFL trending adds/drops. Coby White and Zach Hyman differ from
+# their ESPN lines on purpose, so the page shows which source it used; Deandre Ayton isn't in Sleeper's
+# file, so his numbers still come from ESPN.
+SLEEPER = {
+    'nba': [('Coby White', 'CHI', 'PG', {'gp': 6, 'gs': 6, 'min': 216, 'pts': 156, 'fgm': 58.8, 'fga': 120, 'ftm': 30, 'fta': 36, 'oreb': 6, 'dreb': 24, 'ast': 30, 'stl': 6, 'blk': 3, 'pf': 12, 'to': 12}, 'Out'),
+            ('Aaron Gordon', 'DEN', 'PF', {'gp': 6, 'gs': 6, 'min': 168, 'pts': 72, 'fgm': 27, 'fga': 54, 'ftm': 15, 'fta': 20, 'oreb': 9, 'dreb': 27, 'ast': 18, 'stl': 4, 'blk': 3, 'pf': 12, 'to': 8}, 'Questionable')],
+    'nhl': [('Zach Hyman', 'EDM', 'RW', {'gp': 15, 'gs': 15, 'goals': 8, 'assists': 6, 'points': 14, 'minutes_on_ice': 275}, 'Out')],
+    'nfl': [('sl1', 'Kirk Cousins', 'ATL', 'QB', 3, ''), ('sl2', 'Bijan Robinson', 'ATL', 'RB', 15, ''), ('sl3', 'Romeo Doubs', 'GB', 'WR', 8, 'Out'), ('sl4', 'Nobody Special', 'MIA', 'WR', 2, '')],
+}
+SLEEPER_TRENDING = {'add': [('sl1', 18250), ('sl4', 300)], 'drop': [('sl3', 9100)]}
+
+
+def sleeper_stats(sport):
+    rows = []
+    if sport == 'nfl':
+        for pid, nm, team, pos, gp, inj in SLEEPER['nfl']:
+            first, last = nm.split(' ', 1)
+            rows.append({'player_id': pid, 'team': team, 'sport': 'nfl', 'stats': {'gp': gp}, 'player': {'first_name': first, 'last_name': last, 'position': pos, 'team': team, 'injury_status': inj or None}})
+        return rows
+    for i, (nm, team, pos, st, inj) in enumerate(SLEEPER.get(sport, [])):
+        first, last = nm.split(' ', 1)
+        rows.append({'player_id': f'{sport}{i}', 'team': team, 'sport': sport, 'stats': st, 'player': {'first_name': first, 'last_name': last, 'position': pos, 'team': team, 'injury_status': inj}})
+    rows.append({'player_id': 'zero', 'team': 'BOS', 'sport': sport, 'stats': {'gp': 0}, 'player': {'first_name': 'Never', 'last_name': 'Played', 'position': 'C', 'team': 'BOS'}})
+    rows.append({'player_id': 'team', 'team': 'CHI', 'sport': sport, 'stats': {'gp': 6, 'pts': 700, 'min': 1440}, 'player': {'first_name': 'Chicago', 'last_name': 'Bulls', 'position': 'TEAM', 'team': 'CHI'}})
+    return rows
+
+
 def roster(path, team_id):
     lg = PATH2LG.get(path)
     if lg != 'ncaab':
@@ -793,6 +820,12 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r'^/sport/(basketball/ncaab|football/ncaaf)/injuries$', p)
         if m:
             return send_text(self, covers_html('ncaab' if 'ncaab' in m.group(1) else 'ncaaf'), 'text/html; charset=utf-8')
+        m = re.match(r'^/stats/(nba|nhl|nfl)/20\d\d$', p)  # 5.3: Sleeper
+        if m:
+            return self.send(sleeper_stats(m.group(1)))
+        m = re.match(r'^/v1/players/nfl/trending/(add|drop)$', p)
+        if m:
+            return self.send([{'player_id': pid, 'count': n} for pid, n in SLEEPER_TRENDING[m.group(1)]])
         if re.match(r'^/snap_counts/snap_counts_20\d\d\.csv$', p):
             return send_text(self, snaps_csv(), 'text/csv')
         if p == '/api/torvik/ratings/archive':  # cbbdata: a stand-in for its Parquet file

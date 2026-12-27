@@ -567,6 +567,17 @@ const espnG = { categories: [{ name: 'goaltender', labels: ['GP', 'GS', 'TOI/G',
   statistics: [{ season: { year: 2027 }, stats: ['30', '29', '60:01', '19', '8', '0', '2', '70', '2.40', '850', '780', '.918', '3'] }] }] };
 const vas = IJ.hockeyLine(IJ.espnSeasonStats(espnG, 2027));
 assert.ok(vas.goalie && vas.gs === 29); near(IJ.hockeyValue(vas), 0.644 > 0.6 ? 0.6 : 0.644, 1e-9, 'a starting goalie, capped');
+// 5.3: Sleeper's season totals give the same lines and values as ESPN's averages
+const tot = (o, gp) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v * gp]));
+const lukaS = IJ.sleeperBasketballLine({ gp: 21, ...tot({ min: 36.5, pts: 35.9, fgm: 11.5, fga: 25.3, ftm: 8.3, fta: 9.7, oreb: 0.9, dreb: 5.9, ast: 7.9, stl: 1.9, blk: 0.6, pf: 3, to: 4.9 }, 21) });
+near(IJ.basketballValue(lukaS, false), IJ.basketballValue(luka, false), 1e-9, "Sleeper's totals: the same value as ESPN's averages");
+assert.equal(IJ.sleeperBasketballLine({ gp: 0, pts: 10 }), null, 'no games: no line');
+const kuchS = IJ.sleeperHockeyLine({ gp: 26, goals: 10, assists: 23, points: 33, minutes_on_ice: 26 * (20 + 35 / 60) }, 'RW');
+near(IJ.hockeyValue(kuchS), IJ.hockeyValue(kuch), 1e-9, 'a skater, the same from Sleeper');
+assert.ok(IJ.sleeperHockeyLine({ gp: 20, points: 10, minutes_on_ice: 400 }, 'D').d, 'a defenseman');
+const vasS = IJ.sleeperHockeyLine({ gp: 30, gs: 29, goalie_saves: 780, goalie_shots_against: 850 }, 'G');
+assert.ok(vasS.goalie && vasS.gs === 29); near(IJ.hockeyValue(vasS), IJ.hockeyValue(vas), 1e-9, 'a goalie, the same from Sleeper (capped)');
+assert.equal(IJ.playerKey('Jaren Jackson Jr.'), IJ.playerKey('Jaren Jackson')); assert.equal(IJ.playerKey('Nikola Jokić'), 'nikola jokic');
 near(IJ.nflValue('QB', 0.95), 4.275, 1e-9, 'starting QB'); near(IJ.nflValue('G', 1), 0.3, 1e-9); near(IJ.nflValue('XX', 1), 0.2, 1e-9);
 assert.equal(IJ.cfbValue('passingLeader', 'QB'), 6); assert.equal(IJ.cfbValue(null, 'QB'), 0.5);
 assert.equal(IJ.teamGames('17-9-2'), 28);

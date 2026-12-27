@@ -14,8 +14,12 @@ def open_fold(pg, key):
 
 # league tab, team abbreviation in the game, injured player, the most he can cost, text his line must show
 # (Romeo Doubs: out the last three of eight games, so half the snaps: 0.6 x 0.5 = 0.30, and the panel says so)
-CASES = [('NFL', 'ATL', 'Michael Penix Jr.', 4.6, ''), ('NFL', 'GB', 'Romeo Doubs', 0.31, 'out 3 games'), ('NBA', 'CHI', 'Coby White', 6, ''),
-         ('NHL', 'EDM', 'Zach Hyman', 0.3, ''), ('NCAAB', 'DUKE', 'C. Foster', 6, ''), ('NCAAF', 'OSU', 'J. Sayin', 6.01, '')]
+# 5.3: Coby White's and Zach Hyman's numbers come from Sleeper's file (different from their ESPN lines in
+# the mock); Deandre Ayton isn't in it, so his are ESPN's. ATL's page shows Sleeper's fantasy buzz.
+CASES = [('NFL', 'ATL', 'Michael Penix Jr.', 4.6, ''), ('NFL', 'GB', 'Romeo Doubs', 0.31, 'out 3 games'), ('NBA', 'CHI', 'Coby White', 6, '26 pts in 36 min'),
+         ('NBA', 'LAL', 'Deandre Ayton', 6, '15 pts in 30 min'), ('NHL', 'EDM', 'Zach Hyman', 0.3, '14 pts in 15 games'), ('NCAAB', 'DUKE', 'C. Foster', 6, ''),
+         ('NCAAF', 'OSU', 'J. Sayin', 6.01, '')]
+BUZZ = {'ATL': 'Kirk Cousins (QB) added 18,250 times'}
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, timezone_id='America/Chicago')
@@ -42,6 +46,13 @@ with sync_playwright() as p:
         except Exception:
             problems.append(f'{tab}: no injury panel'); pg.keyboard.press('Escape'); continue
         items = pg.locator('.sheet .inj li').all_inner_texts()
+        if abbr in BUZZ:
+            bz = ' | '.join(pg.locator('.sheet .inj .buzz').all_inner_texts())
+            note = pg.locator('.sheet .fold[data-fold=inj] .fold-note').inner_text() if pg.locator('.sheet .fold[data-fold=inj] .fold-note').count() else ''
+            notes.append(f'{tab} {abbr} buzz: {bz!r}')
+            if BUZZ[abbr] not in bz: problems.append(f'{tab} {abbr}: no Sleeper buzz line {BUZZ[abbr]!r}: {bz!r}')
+            if 'Sleeper' not in note: problems.append(f'{tab} {abbr}: the injuries note doesn\'t credit Sleeper: {note!r}')
+            if 'Nobody Special' in bz: problems.append(f'{tab} {abbr}: a 300-add player shows')
         hit = next((t for t in items if who in t), None)
         open_fold(pg, 'how')
         adj = pg.locator('.sheet .fold[data-fold=how] .adj').inner_text() if pg.locator('.sheet .fold[data-fold=how] .adj').count() else ''
