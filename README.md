@@ -1,4 +1,4 @@
-# Overlay — source (v5.3.1)
+# Overlay — source (v5.4.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -257,5 +257,12 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   Sleeper keeps no history of it to test.
   5.3.1 (Dec 27): a player on both the add and the drop list gets one buzz line with both counts
   ("dropped 41,328 and added 25,803 times"), ranked by the bigger one, instead of two lines.
+  5.4.0 (Dec 27): Claude's take is written for someone about to watch the game (prompt p9): plain
+  words, three numbers at most, nothing about ratings, testing or records (the page shows those): how
+  the game should go, what has to happen for the pick, a "What to watch" list and what could flip it.
+  The packet adds keyPlayers, each team's players to know from current data (NBA and NHL: the top three
+  healthy scorers in Sleeper's season numbers; otherwise ESPN's season leaders with their numbers; NHL
+  starting goalies; anyone out or doubtful left off) and occasion (a bowl's or playoff round's name).
+  Saved write-ups moved to ov:ana4 / ov:anag4, so the old number-heavy ones are dropped.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
