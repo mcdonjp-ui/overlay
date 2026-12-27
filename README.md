@@ -1,4 +1,4 @@
-# Overlay — source (v5.2.1)
+# Overlay — source (v5.3.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -246,5 +246,14 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   stay on the game page but out of the number (they didn't change the favorites' record). College
   football goes back to 4.0, bowl and Playoff games 3 to 7 points off whatever TeamRankings says (17-7 /
   14-11 vs 4.3's 26-19 / 21-22), rated ★★ (33-25 over the 2023-26 bowls at the opening lines).
+  5.3.0 (Dec 27): Sleeper (James's fantasy app; its data is free and needs no account). The worker streams
+  its files through /api/src/sleeper (SLEEPER_BASE / SLEEPER_V1_BASE): kind=stats, every player's season
+  totals and injury status for the NBA, NHL and NFL (the NFL's quarterbacks, backs and receivers; team rows dropped), cached
+  6 hours in the browser (ov:slp:<league>:<season>); kind=trending, the NFL players added or dropped most
+  in the last day (30 minutes). NBA and NHL injured players are valued from Sleeper's numbers through the
+  same formulas as ESPN's (injuries.js sleeperBasketballLine / sleeperHockeyLine; ESPN player by player
+  only for players Sleeper doesn't have). NFL game pages show the fantasy buzz under each team's injuries
+  (500+ moves, four a team) and Claude's packet carries it (fantasyBuzz); it isn't in the number, since
+  Sleeper keeps no history of it to test.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
