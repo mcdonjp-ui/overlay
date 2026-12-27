@@ -1,4 +1,4 @@
-# Overlay — source (v5.4.0)
+# Overlay — source (v5.4.1)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -264,5 +264,11 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   healthy scorers in Sleeper's season numbers; otherwise ESPN's season leaders with their numbers; NHL
   starting goalies; anyone out or doubtful left off) and occasion (a bowl's or playoff round's name).
   Saved write-ups moved to ov:ana4 / ov:anag4, so the old number-heavy ones are dropped.
+  5.4.1 (Dec 27): prompt p10. keyPlayers says what each list is ({who, players}): in the NBA and NHL
+  the top scorers who aren't ruled out (so Claude doesn't call the top healthy name the team's leading
+  scorer when the star is out), elsewhere ESPN's season leaders ("team leader in rushing (1,210 YDS,
+  11 TD)"). The weather line is dropped for indoor games. /api/config reports the prompt, and a saved
+  write-up's key names it, so a new prompt retires the browser's old write-ups by itself (the client
+  waits up to 3 seconds for the config before asking, so it never pays for the same preview twice).
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
