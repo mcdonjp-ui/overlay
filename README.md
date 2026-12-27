@@ -1,4 +1,4 @@
-# Overlay — source (v5.2.0)
+# Overlay — source (v5.2.1)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -238,5 +238,13 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   margin and show on the game page; the NHL's season cache is v2 (starters per game), so it refetches
   once. College football 4.3: no regular-season ★ (158-180 at the 2026 closing lines); major games
   still get one.
+  5.2.1 (Dec 27): every version replayed on the same games (research/bt_versions.js; James: use the one
+  that did best looking at it today), units at the site's bet sizes at the opening and closing lines.
+  College basketball 7.4 (+143.9 / +89.1; 7.0-7.3 lost at the close), NBA 4.3 (+28.1 / +30.0) and
+  NFL 3.5 (at the closing line, the only real one for the NFL: -5.1, vs 3.4's -22.1) stay. The NHL goes
+  back to 4.0, favorites only (+2.4 / +6.0; 4.1 and 4.2's ★ picks lost), rated ★★; the starting goalies
+  stay on the game page but out of the number (they didn't change the favorites' record). College
+  football goes back to 4.0, bowl and Playoff games 3 to 7 points off whatever TeamRankings says (17-7 /
+  14-11 vs 4.3's 26-19 / 21-22), rated ★★ (33-25 over the 2023-26 bowls at the opening lines).
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
