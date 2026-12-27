@@ -13,9 +13,9 @@
 
 /*__ASSETS__*/
 
-const VERSION = '5.4.0';
+const VERSION = '5.4.1';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
-const PROMPT_VERSION = 'p9';
+const PROMPT_VERSION = 'p10';
 
 const LEAGUES = {
   nfl:   { espn: 'football/nfl',                       odds: 'americanfootball_nfl' },
@@ -120,6 +120,7 @@ function configInfo(env) {
     version: VERSION,
     claude: !!env.ANTHROPIC_API_KEY,
     model: env.CLAUDE_MODEL || DEFAULT_MODEL,
+    prompt: PROMPT_VERSION, // 5.4.1: a new prompt retires the write-ups saved in the browser
     kv: !!env.CACHE,
     oddsTtlMin: oddsTtlMin(env),
     oddsAuto: !env.ODDS_TTL_MIN,
@@ -604,7 +605,7 @@ const SYSTEM_PROMPT = [
   "You get one game as JSON: Overlay's pick (pick.means says what has to happen in the game) and why it was made, Overlay's projected score and win chances, each team's key players (keyPlayers: season leaders or top scorers from current data, and the starting goalies in hockey), injuries, recent results, weather, pace and ESPN's predictor.",
   'Rules:',
   '- Use only the data given. Name only players who appear in it (keyPlayers, injuries, fantasyBuzz); rosters change, and the data is current. Never invent stats, injuries, streaks, matchups, quotes or news.',
-  "- keyPlayers are season leaders: call one a team's leading scorer or leading passer, not tonight's starter, unless the data says he starts. A player listed out in injuries won't play; say what his absence changes.",
+  "- keyPlayers says what each team's list is (who): in the NBA and NHL, the top scorers who aren't ruled out, so a missing star won't be on it and the top name isn't always the team's leading scorer; elsewhere, the team's season leaders. Describe players by what the data says, never as tonight's starter unless the data says so. A player listed out in injuries won't play; say what his absence changes.",
   "- The pick is fixed. Show how it happens in the game, in your own words (\"means\" is a guide, not a phrase to copy): \"Houston wins, and it shouldn't be close\", \"Clemson wins, but Le Moyne hangs around\", \"neither offense gets going\". Don't overrule it.",
   "- If projectionAgrees is false, say plainly that this one is closer than it looks, then what in this game makes the pick happen.",
   '- If secondPick is given, Overlay also picks that; mention it in one short clause at most, in game terms.',
@@ -622,7 +623,7 @@ const TOOL = {
     properties: {
       headline: { type: 'string', description: 'One plain line, the way a fan would sum up the game before it starts (for example "The Rockets should take over early" or "Expect a grind in the snow"), max 70 characters. No betting language.' },
       summary: { type: 'string', description: "2-3 short sentences on how the game should go: who has the upper hand, what it will look like, and what has to happen for the pick, in game terms. Plain words, one number at most." },
-      factors: { type: 'array', items: { type: 'string' }, description: "What to watch: 2-3 things a viewer can see during the game, each naming a player from the data or a team's strength, each under 100 characters, one number at most." },
+      factors: { type: 'array', items: { type: 'string' }, description: "What to watch: 2-3 things a viewer can see during the game, each one short sentence under 100 characters naming a player from the data or a team's strength, one number at most." },
       weather: { type: 'string', description: "One plain sentence on how the weather changes what you'll see (for example \"wind makes the deep ball and long kicks hard\"), or an empty string if indoors or it won't matter." },
       risk: { type: 'string', description: 'What could flip it: the one thing a viewer would notice early that means the pick is in trouble, one plain sentence.' },
     },
@@ -696,7 +697,7 @@ async function analyze(request, env, ctx) {
     headline: clip(out.headline, 120),
     summary: clip(out.summary, 900),
     factors: (Array.isArray(out.factors) ? out.factors : []).map(f => clip(f, 200)).filter(Boolean).slice(0, 4),
-    weather: clip(out.weather, 220),
+    weather: packet.weather && typeof packet.weather === 'object' ? clip(out.weather, 220) : '', // 5.4.1: nothing to say indoors
     risk: clip(out.risk, 240),
     model, at: Date.now(),
   };
