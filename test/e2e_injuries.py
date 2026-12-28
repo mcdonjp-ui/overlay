@@ -1,6 +1,8 @@
 # 4.1: injuries in every sport, player by player. Opens one game per league with a known injury in
 # the mock and checks the injury panel shows what the player costs, and that the projection moved.
 import json, sys, urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 BASE = 'http://127.0.0.1:8787'
 notes, problems = [], []
@@ -38,7 +40,7 @@ def fresh_packet(pg):
 # isn't in Sleeper's game logs, so he has no cost), an NFL quarterback's from the gap to his backup.
 CASES = [('NFL', 'ATL', 'Michael Penix Jr.', 4.6, ''), ('NFL', 'GB', 'Romeo Doubs', 0.55, 'out 3 games'), ('NBA', 'CHI', 'Coby White', 6, '26 pts in 36 min'),
          ('NBA', 'LAL', 'Deandre Ayton', None, '15 pts in 30 min'), ('NHL', 'EDM', 'Zach Hyman', 0.3, '14 pts in 15 games'), ('NCAAB', 'DUKE', 'C. Foster', 6, ''),
-         ('NCAAF', 'OSU', 'J. Sayin', 6.01, '')]
+         ('NCAAF', 'OSU', 'J. Sayin', 5.01, '')]
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, timezone_id='America/Chicago')
@@ -49,6 +51,19 @@ with sync_playwright() as p:
     pg.goto(BASE + '/')
     pg.fill('input[name=password]', 'correct horse battery'); pg.click('button[type=submit]')
     pg.wait_for_selector('.play', timeout=25000); pg.wait_for_timeout(3000)
+    # 6.3: a bowl's list (December and January): Covers' bowl tracker, with opt-outs, transfers and snaps
+    if datetime.now(ZoneInfo('America/New_York')).month in (12, 1):
+        pg.click('.tab:has-text("NCAAF")'); pg.wait_for_timeout(300); pg.click('.seg button:has-text("All")'); pg.wait_for_timeout(300)
+        pg.locator('.game:has(.ab:text-is("NAVY"))').first.click(); pg.wait_for_selector('.sheet .call', timeout=8000); open_fold(pg, 'inj'); pg.wait_for_timeout(300)
+        panel = pg.locator('.sheet .fold[data-fold=inj]').inner_text(); flat = ' '.join(panel.split())
+        notes.append({'bowl list': flat[:700]})
+        for need in ('Injuries and opt-outs', 'Covers’ for the bowls', 'Blake Horvath', '700 snaps', 'passing leader', '−4.7 pts', 'Some Backer', 'Opted out', '−0.9 pts', 'Likely out', 'Out first half', 'Transferring', 'out since week 5'):
+            if need not in flat: problems.append(f'the bowl list lacks {need!r}: {flat[:500]!r}')
+        for bad in ('The Coach', 'Never Played', 'Doubtful'):
+            if bad in flat: problems.append(f'the bowl list shows {bad!r}')
+        call = pg.locator('.sheet .call').inner_text()
+        if 'Blake Horvath' not in call: problems.append(f'the call does not name the missing quarterback: {call[:400]!r}')
+        pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
     for tab, abbr, who, most, must in CASES:
         pg.click(f'.tab:has-text("{tab}")'); pg.wait_for_timeout(500)
         if tab == 'NCAAB': pg.click('[data-act=filter][data-league=ncaab][data-f=top25]'); pg.wait_for_timeout(300)  # 5.1.4: Top plays / Top 25

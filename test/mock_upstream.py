@@ -103,7 +103,7 @@ NCAAF = {t['abbr']: t for t in [
     T(333, 'ALA', 'Alabama', 'Crimson Tide', '9e1b32', 'ffffff', 22.5, rank=6),
     T(99, 'LSU', 'LSU', 'Tigers', '461d7c', 'fdd023', 16.5, rank=14),
     T(87, 'ND', 'Notre Dame', 'Fighting Irish', '0c2340', 'c99700', 23.5),
-    T(2426, 'NAVY', 'Navy', 'Midshipmen', '00205b', 'b5a167', 6.0),
+    T(2426, 'NAVY', 'Navy', 'Midshipmen', '00205b', 'b5a167', 6.0, leaders=[('passingLeader', 'Blake Horvath', 'QB')]),
     T(2649, 'TOL', 'Toledo', 'Rockets', '15397f', 'f6b800', 1.5),
     T(195, 'OHIO', 'Ohio', 'Bobcats', '00694e', 'ffffff', 5.2),
 ]}
@@ -176,6 +176,8 @@ game('ncaaf', 'TA&M', 'SC', at(3, 18, 0), venue='Williams-Brice Stadium', city='
 game('ncaaf', 'OU', 'FLA', at(3, 15, 0), venue='Ben Hill Griffin Stadium', city='Gainesville, FL', indoor=False, bc='SECN', offset=0.0, wx=dict(temperature=74, highTemperature=77, lowTemperature=70, gust=10, precipitation=40, conditionId='14'))
 game('ncaaf', 'ALA', 'LSU', at(3, 18, 30), venue='Tiger Stadium', city='Baton Rouge, LA', indoor=False, bc='ABC', offset=2.0, wx=dict(temperature=70, highTemperature=72, lowTemperature=66, gust=7, precipitation=10, conditionId='35'))
 game('ncaaf', 'NAVY', 'ND', at(3, 14, 30), venue='Notre Dame Stadium', city='Notre Dame, IN', indoor=False, bc='NBC', offset=-1.5, wx=dict(temperature=43, highTemperature=45, lowTemperature=40, gust=19, precipitation=35, conditionId='7'))
+
+next(g for g in GAMES if g['lg'] == 'ncaaf' and g['away'] == 'NAVY')['bowl'] = True  # 6.3: a bowl, with Covers' bowl list
 
 # ------------------------------------------------------------------ derived numbers
 def margin_of(g):
@@ -268,6 +270,8 @@ def event_json(g):
             **({'odds': [dk_odds(g)]} if g['state'] in ('pre', 'post') else {}),
         }],
     }
+    if g.get('bowl'):
+        ev['season'] = {'year': TODAY.year, 'type': 3}
     if g['wx'] and (g['when'] - NOW).total_seconds() < 30 * 3600:  # scoreboard weather only close to kickoff
         ev['weather'] = {'displayValue': 'Rain', 'temperature': g['wx']['temperature'], 'highTemperature': g['wx']['highTemperature'], 'conditionId': g['wx']['conditionId']}
     return ev
@@ -723,6 +727,22 @@ def covers_html(lg):
     return f'<html><body><h1>Injuries</h1>{"".join(blocks)}</body></html>'
 
 
+# 6.3: Covers' bowl tracker: a heading a team ("Navy opt-outs, injuries & transfers") and a table under it.
+BOWLS = {
+    'Navy': [('Blake Horvath, QB', 'Injured', '700', 'Out (2,100 passing yards, 20 TDs)'), ('Some Backer, LB', 'Opt-out (NFL Draft)', '650', '90 tackles'), ('Old Hurt, CB', 'Injured', '210', "Hasn't played since Week 5 (12 tackles)"),
+             ('Late Hurt, EDGE', 'Injured', '700', 'Injured in regular-season finale (30 tackles)'), ('Never Played, WR', 'Transfer portal', '0', "Hasn't played this season"), ('The Coach, OC', 'Hired by Furman (HC)', 'N/A', 'RB coach will call plays')],
+    'Notre Dame': [('Half Gone, CB/RS', 'Suspended', '700', 'Suspended for first half (20 tackles)'), ('Leaving Soon, TE', 'Transfer portal', '350', '90 receiving yards')],
+}
+
+
+def bowls_html():
+    out = []
+    for team, rows in BOWLS.items():
+        body = ''.join(f'<tr><td>{a}</td><td>{b}</td><td>{c}</td><td>{d}</td></tr>' for a, b, c, d in rows)
+        out.append(f'<h3><b><img alt="{team}"> </b>{team} opt-outs, injuries &amp; transfers</h3><div style="overflow-x: auto"><table><thead><tr><th>Player/coach</th><th>Status</th><th>Snaps played</th><th>Notes</th></tr></thead><tbody>{body}</tbody></table></div>')
+    return f'<html><body><h1>Bowl tracker</h1><h3>Some Bowl: Navy vs. Notre Dame</h3>{"".join(out)}</body></html>'
+
+
 def snaps_csv():
     """nflverse snap counts: eight weeks for every mock team; the injured starters play every snap,
     except Romeo Doubs, who has sat out the last three games (his injury should count for less)."""
@@ -889,6 +909,8 @@ class H(BaseHTTPRequestHandler):
         if m:
             r = roster(m.group(1), m.group(2))
             return self.send(r) if r is not None else self.send({'error': 'nf'}, 404)
+        if p == '/ncaaf/bowl-game-opt-out-tracker':
+            return send_text(self, bowls_html(), 'text/html; charset=utf-8')
         m = re.match(r'^/sport/(basketball/ncaab|football/ncaaf)/injuries$', p)
         if m:
             return send_text(self, covers_html('ncaab' if 'ncaab' in m.group(1) else 'ncaaf'), 'text/html; charset=utf-8')

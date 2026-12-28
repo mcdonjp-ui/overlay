@@ -536,7 +536,13 @@ const vasS = IJ.sleeperHockeyLine({ gp: 30, gs: 29, goalie_saves: 780, goalie_sh
 assert.ok(vasS.goalie && vasS.gs === 29); near(IJ.hockeyValue(vasS), IJ.hockeyValue(vas), 1e-9, 'a goalie, the same from Sleeper (capped)');
 assert.equal(IJ.playerKey('Jaren Jackson Jr.'), IJ.playerKey('Jaren Jackson')); assert.equal(IJ.playerKey('Nikola Jokić'), 'nikola jokic');
 near(IJ.nflValue('QB', 0.95), 4.275, 1e-9, 'starting QB'); near(IJ.nflValue('G', 1), 1.07, 1e-9, 'a full-time starter: about a point'); near(IJ.nflValue('CB', 0.5), 0.535, 1e-9, 'half the snaps: half that'); assert.equal(IJ.nflValue('LB', 0.14), 0, 'a backup: nothing'); near(IJ.nflValue('P', 1), 0.1, 1e-9);
-assert.equal(IJ.cfbValue('passingLeader', 'QB'), 6); assert.equal(IJ.cfbValue(null, 'QB'), 0.5);
+assert.equal(IJ.cfbValue('passingLeader', 'QB'), 5); assert.equal(IJ.cfbValue(null, 'QB'), 0.5);
+// 6.3: the bowls' list: a player's snaps this season, and why he's out
+assert.deepEqual(['Opted out', 'Likely out', 'Transferring', 'Out first half', 'Suspended'].map(IJ.missChance), [1, 0.75, 0.9, 0.5, 1]);
+const bv = (p, cat) => { const v = IJ.cfbBowlValue(p, cat); return v.value * v.share; };
+near(bv({ pos: 'QB', snaps: 421, wk: 13 }, 'passingLeader'), 5, 1e-9, 'the starting quarterback'); near(bv({ pos: 'QB', snaps: 581, wk: 11 }, 'passingLeader'), 5 * 11 / 13, 1e-9, 'out since week 11: part of the season is already without him');
+near(bv({ pos: 'LB', snaps: 700, wk: 13 }), 1.07, 1e-9, 'a full-time starter, as in the NFL'); near(bv({ pos: 'CB', snaps: 350, wk: 13 }), 0.535, 1e-9, 'half the snaps');
+assert.equal(bv({ pos: 'WR', snaps: 0, wk: 0 }), 0, "hasn't played: nothing"); near(bv({ pos: 'QB', snaps: 700, wk: 13 }), 0.5, 1e-9, 'a backup quarterback');
 assert.equal(IJ.teamGames('17-9-2'), 28);
 // a team's total: value × games-played share × chance he misses, capped
 const tb = IJ.teamImpact('nhl', [
