@@ -349,3 +349,111 @@ export function nhlGoalieAdj(st, prior, h, a, hg, ag, o = NHL_GOALIE) {
   const home = (tr(h) - gr(hg)) * st.S, away = (tr(a) - gr(ag)) * st.S;
   return { home, away, adj: home - away };
 }
+
+// ================================================================ players (6.0)
+// Who's on the floor (or under center) tonight, from Sleeper's game-by-game player stats. Tested in
+// research/bt_win_nba.js and bt_win.js (NBA) and research/bt_nfl_win.mjs (NFL): taking each past game's
+// players out of its margin leaves what the team itself adds, and tonight's players go back in.
+
+// ---------------------------------------------------------------- NBA
+// ESPN's team ids to Sleeper's team codes.
+export const NBA_SLP = { 1: 'ATL', 2: 'BOS', 3: 'NOP', 4: 'CHI', 5: 'CLE', 6: 'DAL', 7: 'DEN', 8: 'DET', 9: 'GSW', 10: 'HOU', 11: 'IND', 12: 'LAC', 13: 'LAL', 14: 'MIA', 15: 'MIL',
+  16: 'MIN', 17: 'BKN', 18: 'NYK', 19: 'ORL', 20: 'PHI', 21: 'PHX', 22: 'POR', 23: 'SAC', 24: 'SAS', 25: 'OKC', 26: 'UTA', 27: 'WAS', 28: 'TOR', 29: 'MEM', 30: 'CHA' };
+// c: points of margin per point of game score; K: minutes of a below-average player mixed into
+// everyone's rate; avg / rep / fill: game score a minute of an average player, that mix and a
+// replacement; last: games in a player's usual minutes; floor: fewer minutes than this don't count;
+// carry: how much of last season's numbers he starts with.
+export const NBA_PLAYERS = { c: 0.3, K: 300, avg: 0.36, rep: 0.28, fill: 0.25, last: 10, floor: 8, cap: 40, stretch: 1.2, carry: 0.4 };
+export const statGameScore = s => (s.pts || 0) + 0.4 * (s.fgm || 0) - 0.7 * (s.fga || 0) - 0.4 * ((s.fta || 0) - (s.ftm || 0)) + 0.7 * (s.oreb || 0)
+  + 0.3 * (s.dreb || 0) + (s.stl || 0) + 0.7 * (s.ast || 0) + 0.7 * (s.blk || 0) - 0.4 * (s.pf || 0) - (s.to || 0);
+// logs: [{date 'YYYY-MM-DD', team, P: [[player id, minutes, game score], ...]}]; last: Map id ->
+// [game score, minutes] for last season. value(id) is his points of margin per 48 minutes over an
+// average player; st has each player's usual minutes, team and games.
+export function nbaPlayerForm(logs, last, opt = {}) {
+  const o = { ...NBA_PLAYERS, ...opt }, st = new Map(), days = new Map();
+  for (const [id, v] of last || []) st.set(String(id), { gs: v[0] * o.carry, m: v[1] * o.carry, n: 0, L: [], team: null, at: '' });
+  for (const g of logs.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+    if (!days.has(g.team)) days.set(g.team, []);
+    days.get(g.team).push(g.date);
+    for (const [pid, m, gs] of g.P) {
+      const id = String(pid);
+      let p = st.get(id); if (!p) st.set(id, p = { gs: 0, m: 0, n: 0, L: [], team: null, at: '' });
+      p.gs += gs; p.m += m; p.n++; p.team = g.team; p.at = g.date; p.L.push(m); if (p.L.length > o.last) p.L.shift();
+    }
+  }
+  const usual = id => { const p = st.get(String(id)); return p && p.L.length ? p.L.reduce((a, b) => a + b, 0) / p.L.length : 0; };
+  const value = id => { const p = st.get(String(id)) || { gs: 0, m: 0 }; return o.c * 48 * ((p.gs + o.K * o.rep) / (p.m + o.K) - o.avg); };
+  return { st, days, usual, value, o };
+}
+// What a group of players is worth in one game, in points over an average team. men: [{id, min,
+// play (the chance he plays, 1 by default)}]. A missing man's minutes go to the rest (up to 20% more
+// each, 40 a man), then to a replacement.
+export function nbaLineup(form, men) {
+  const o = form.o, L = [];
+  let E = 0;
+  for (const x of men) { if (!(x.min >= o.floor)) continue; const e = x.min * (x.play ?? 1); if (e > 0) { L.push([x.id, e]); E += e; } }
+  const f = E > 240 ? 240 / E : Math.min(o.stretch, 240 / (E || 1));
+  let t = 0, used = 0;
+  for (const [id, e] of L) { const m = Math.min(o.cap, e * f); t += form.value(id) * m / 48; used += m; }
+  return t + o.c * 48 * (o.fill - o.avg) * Math.max(0, 240 - used) / 48;
+}
+// Each team without its players: solveNba on margins (shooting luck out) less what the players on
+// the floor were worth. games as in solveNba (ESPN team ids). Returns {r: Map id -> rating, form,
+// typ: Map id -> what the team's players usually add, games: how many had player logs}.
+export function solveNbaPlayers(games, logs, { prior, last, now } = {}) {
+  const form = nbaPlayerForm(logs, last), P = new Map(logs.map(l => [`${l.date}|${l.team}`, l.P]));
+  const worth = list => { let t = 0; for (const [id, m] of list) t += form.value(id) * m / 48; return t; };
+  const typ = new Map(), byTeam = new Map();
+  for (const l of logs) { if (!byTeam.has(l.team)) byTeam.set(l.team, []); byTeam.get(l.team).push(l); }
+  for (const [id, code] of Object.entries(NBA_SLP)) { const L = (byTeam.get(code) || []).sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-20); if (L.length) typ.set(id, L.reduce((t, l) => t + worth(l.P), 0) / L.length); }
+  const luck = nbaLuckPoints(games);
+  let n = 0;
+  const side = (g, t) => { const list = P.get(`${g.date}|${NBA_SLP[t]}`); if (list) { n++; return worth(list); } return typ.get(String(t)) || 0; };
+  const memo = new Map(games.map(g => { const [ph, pa] = luck(g); return [g, [ph - side(g, g.h), pa - side(g, g.a)]]; }));
+  return { r: solveNba(games, { prior, now }, g => memo.get(g)), form, typ, games: Math.round(n / 2) };
+}
+
+// ---------------------------------------------------------------- NFL
+// Each quarterback's passing (adjusted net yards an attempt, about 0.09 points a yard, against the
+// league's), recent games counting more (half after 22), pulled toward a backup's by 220 dropbacks.
+// q is points a game over an average starter. Teams are rated on margins with both quarterbacks
+// taken out, recent weeks counting more (half after 12), from 65% of last season worth eight games.
+export const NFL_QB = { K: 220, half: 22, rep: -0.09, scale: 20, base: 5.6, per: 0.09, lgDrop: 0.985, lgN: 4000 };
+export const NFL_TEAM = { k: 8, half: 12, hfa: 1.7, iters: 60 };
+export const qbDropbacks = x => (x.att || 0) + (x.sk || 0);
+const qbPoints = (x, o) => o.per * ((x.yds || 0) + 20 * (x.td || 0) - 45 * (x.int || 0) - Math.abs(x.skYds || 0) - o.base * qbDropbacks(x));
+// games: [{wk, h, a, hs, as, neutral}] (team keys); logs: [{wk, team, name, att, yds, td, int, sk, skYds}],
+// a quarterback's line in one game; prior: {name key: [points over the league, dropbacks]}; key(name).
+// Returns {r: Map team -> rating without its quarterback, q(name), starts: Map team -> [{wk, name}]}.
+export function solveNflQb(games, logs, { prior = {}, teamPrior, lg0 = 0, key = s => s, ...opt } = {}) {
+  const o = { ...NFL_QB, ...opt }, T = { ...NFL_TEAM, ...opt }, hist = new Map(), byWk = new Map(), starts = new Map();
+  for (const x of logs) { if (!byWk.has(x.wk)) byWk.set(x.wk, []); byWk.get(x.wk).push(x); }
+  let lgE = lg0 * o.lgN, lgD = o.lgN;
+  const val = nm => {
+    const k = key(nm), p = prior[k] || [0, 0], L = hist.get(k) || [], w0 = Math.pow(0.5, L.length / o.half);
+    let e = o.K * o.rep + w0 * p[0], d = o.K + w0 * p[1];
+    for (let j = 0; j < L.length; j++) { const w = Math.pow(0.5, (L.length - 1 - j) / o.half); e += w * L[j][0]; d += w * L[j][1]; }
+    return e / d;
+  };
+  const adj = new Map();
+  for (const wk of [...new Set([...byWk.keys(), ...games.map(g => g.wk)])].sort((a, b) => a - b)) {
+    const rows = byWk.get(wk) || [], st = new Map();
+    for (const x of rows) { const had = st.get(x.team); if (!had || qbDropbacks(x) > qbDropbacks(had)) st.set(x.team, x); }
+    for (const [t, x] of st) { if (!starts.has(t)) starts.set(t, []); starts.get(t).push({ wk, name: x.name, db: qbDropbacks(x) }); }
+    for (const g of games) if (g.wk === wk) { const h = st.get(g.h), a = st.get(g.a); adj.set(g, h && a ? o.scale * (val(h.name) - val(a.name)) : 0); }
+    const lg = lgE / lgD;
+    for (const x of rows) { const d = qbDropbacks(x); if (!(d > 0)) continue; const e = qbPoints(x, o), k = key(x.name); if (!hist.has(k)) hist.set(k, []); hist.get(k).push([e - lg * d, d]); lgE += e; lgD += d; }
+    lgE *= o.lgDrop; lgD *= o.lgDrop;
+  }
+  const last = Math.max(0, ...games.map(g => g.wk)), L = new Map(), add = (t, x) => { if (!L.has(t)) L.set(t, []); L.get(t).push(x); };
+  for (const g of games) { const w = Math.pow(0.5, (last + 1 - g.wk) / T.half), m = g.hs - g.as - (g.neutral ? 0 : T.hfa) - (adj.get(g) || 0); add(g.h, { opp: g.a, m, w }); add(g.a, { opp: g.h, m: -m, w }); }
+  const pr = t => Number((teamPrior || {})[t]) || 0;
+  for (const t of Object.keys(teamPrior || {})) if (!L.has(t)) L.set(t, []);
+  const r = new Map([...L.keys()].map(t => [t, pr(t)]));
+  for (let it = 0; it < T.iters; it++) {
+    for (const [t, xs] of L) { let s = T.k * pr(t), n = T.k; for (const x of xs) { s += x.w * (x.m + r.get(x.opp)); n += x.w; } r.set(t, s / n); }
+    let mean = 0; for (const v of r.values()) mean += v; mean /= r.size || 1;
+    for (const t of r.keys()) r.set(t, r.get(t) - mean);
+  }
+  return { r, q: nm => o.scale * val(nm), backup: o.scale * o.rep, starts };
+}
