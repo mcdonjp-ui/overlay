@@ -1,11 +1,14 @@
-// College football model 5.0 (Dec 28, 2026; 6.0): who wins.
+// College football model 5.1 (Dec 28, 2026; 6.1): who wins.
 //   Overlay's own team ratings (every FBS margin this season, adjusted for opponents, from 70% of last
 //   season) and TeamRankings, weighted by how well each has called winners, with injuries and home field.
 //   60% of the final chance is ours, 40% DraftKings' price.
 //   Tested on 1,374 games, 2025 and 2026 to Dec 27, fitted on earlier games only (research/bt_win.js):
-//   72.4% of winners, 70.8% in the big games, 42 of 63 bowls. Nothing has beaten the spread or the total
-//   in college football, so those scores stay close to 50.
-import { registerModel, clip } from '../model.js';
+//   72.4% of winners, 70.8% in the big games, 42 of 63 bowls. College Football Data's play-by-play value,
+//   success rates and Elo added nothing on twelve seasons (research/bt_cfb_epa.mjs): our margins and
+//   TeamRankings already hold it. Nothing has beaten the spread. Totals: wind has. With 12+ mph at kickoff,
+//   unders won 729 of 1,316 against the closing total since 2015 (55%), in ten of twelve seasons; calm games
+//   are 50-50 (research/bt_cfb_wind.mjs). So an open-air game with 12+ mph forecast is the under at 55.
+import { registerModel, clip, logit } from '../model.js';
 import { CFB_RATE } from '../ratings.js';
 
 // Overlay's final 2025 ratings (points better than an average FBS team), the start of 2026.
@@ -25,12 +28,16 @@ export const NCAAF_PRIOR = { season: 2025, teams: {
 } };
 
 registerModel({
-  league: 'ncaaf', version: '5.0', label: 'College football model', K: 8.93,
+  league: 'ncaaf', version: '5.1', label: 'College football model', K: 8.93,
   sources: ['TeamRankings', 'ESPN FPI', 'DRatings', 'Last five games'],
   inputs: ['our own team ratings from every FBS game this season', 'TeamRankings', 'missing players', 'home field'],
   tests: { all: [995, 1374], big: [470, 664], hi: [815, 1053], since: 'since 2025' },
   spreadZ: x => 0.15 * x.fresh * clip(x.gap, 10) / 10,
-  totalZ: x => 0.05 * clip(x.gap, 10) / 10,
+  totalZ(x) {
+    const I = x.input;
+    if (I.outdoor !== false && Number.isFinite(I.wind) && I.wind >= 12 && Number.isFinite(I.hoursToStart) && I.hoursToStart <= 30) return { z: -logit(0.55), kind: 'wind', mph: Math.round(I.wind), rec: [729, 587] };
+    return 0.05 * clip(x.gap, 10) / 10;
+  },
   project(I, { L, hfa, wAdj, injH, injA }) {
     // 4.1: injuries (the season leaders above all) move every source but DRatings.
     const parts = [], inj = injH - injA;
