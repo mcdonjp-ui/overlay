@@ -1,4 +1,4 @@
-# Overlay — source (v6.1.1)
+# Overlay — source (v6.2.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -63,7 +63,7 @@ never go in the repo; they stay in Cloudflare (Settings → Variables and Secret
 Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 IDs in
 `wrangler.toml`, and its own secrets.
 
-## How picks work (6.1.0)
+## How picks work (6.2.0)
 
 One score a pick, from 50 to 99: about how many times in 100 a pick like it is right. No stars, no separate
 confidence, no rules or patterns. Every game page opens with three of them on the same scale: who wins, the
@@ -104,6 +104,12 @@ total are mostly DraftKings' own price.
 (`isMajor`: every NFL game, every bowl and playoff game, national TV, ranked college matchups), any other
 winner scored 60+, and spreads or totals scored 55+. A winner priced past -400 is shown but isn't a play:
 it pays pennies and would pad the record; on Top picks the big games like that have their own group at the end.
+
+**One pick a game on the lists** (6.2; James). A game can have more than one play (Army to win and the under).
+Top picks, the sport tabs and live rows show the surest one (`shownPick`, `shownOf`); the others stay marked
+"Our pick" on the game's own page, and the tracker still counts each. A winner that pays too little to be a
+play can still be the one shown; a lean gives way to a real pick. A big game's spread or total sits with the
+big games on Top picks. College basketball's Top plays lists only bets, so there the surest bet shows.
 
 **When they count.** Who wins is a forecast: it moves with injuries, starters and lines, and the last one
 before the game is graded (tracker tier `win`, id `m:<league>:<event>`; a newer pre-game send replaces it,
@@ -277,7 +283,7 @@ Without them the NBA falls back to the team rating and the NFL to the team ratin
   watching"): college games on ESPN, ESPN2, ABC, CBS, FOX, NBC, FS1, TNT, TBS or truTV too (app.js COLLEGE_TV).
   5.1.4: college basketball's list has two tabs (app.js cbbView): Top plays, every game with a pick
   before tip-off, grouped by its best pick's stars (★★★ first, then by start time), and Top 25,
-  every game with a ranked team, by day. College football keeps Picks & ranked / All.
+  every game with a ranked team, by day. College football keeps Picks & ranked / All (6.2: Big games & picks / All).
   5.2.0 (Dec 26): a tweak per sport from the self-check and fix hunt (research/bt_self.js, bt_fix.js,
   graded at DraftKings' closing lines in both seasons). College basketball 7.4: a ★ side needs the
   outside sources 2+ points better than the line on our side and our number 1+ off (★ 399-311, ★★
@@ -341,3 +347,7 @@ Without them the NBA falls back to the team rating and the NFL to the team ratin
   own card (`whyText`).
   6.1.1 (Dec 28): a wind pick's short reason gives the gusts too ("Wind: 21 mph at kickoff, gusts to 30"), since
   the number beside the weather icon is ESPN's gusts.
+  6.2.0 (Dec 28): one pick a game on the lists (above). The college football tab opens with every big game
+  (`isMajor`), so a bowl priced past -400 shows there too; since 6.0 those had dropped out of its first view
+  because they aren't counted as plays. On narrow screens the number circles line up and a pick's name stays
+  on one line.
