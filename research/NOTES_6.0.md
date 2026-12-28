@@ -1,0 +1,27 @@
+# Overlay 6.0.0 plan (Dec 28, 2026) — James's asks: one score instead of stars+confidence; each sport predicts who
+# wins with a confidence; ~60% with every big game picked (keep NCAAB Top 25 tab); three scores (winner, spread,
+# total) at the top of each game page; use Sleeper player stats (not fantasy). Fantasy adds/drops removed (5.4.3 live).
+Tests done (browser harness research/bt_win*.js, node research/bt_nfl_win.mjs). Final blend: 60% ours / 40% DK no-vig price (log-odds).
+RESULTS (winner right): NFL 2378/3596 66.1% (all big; 2012-26), 60+ 1677/2342 71.6%; NBA 1810/2601 69.6%, big 404/609 66.3%, 60+ 1376/1859 74.0%;
+ NHL 1676/2821 59.4%, big 148/238 62.2%, 60+ 724/1114 65.0%; NCAAB 3786/5253 72.1%, big 578/840 68.8%, 60+ 3150/4041 78.0%; NCAAF 995/1374 72.4%, big 470/664 70.8%, 60+ 815/1053 77.4%, bowls 42/63.
+ price -400 or better: NFL 63.3% (-2.6% return), NBA 63.8 (-1.6), NHL 56.9 (-5.6), NCAAB 61.3 (-5.8), NCAAF about -3. Old NBA rating 67.4 -> 69.5 with players.
+ Bands: NFL 50s 54/58, 60s 60/70, 70s 76, 80s 84. NBA 56/61/63/67/74/86. NHL 56/56/60/65/77. NCAAB 49/56/60/65/72/91.
+ Spread/total scored 55+ at the OPENING line (out of sample): NCAAB side 300-206 (59%), total 357-265 (57%); NBA total 84-63 (57%); at the closing line ~50% everywhere. NFL and NCAAF sides: no edge (50-52). NBA side as shipped, at the open: 724-611 (54%) over all of 2025-26 and 2026-27, 27-23 at 55+; at the close 656-679.
+WEIGHTS (logit, home minus away; home=0 if neutral), K = points of margin per unit:
+ NBA z=.1323*(r'h-r'a)+.1903*(Th-Ta)+.2029*home, K 7.416 (fallback ov incl hca 2.2: .1544*ov-.1359*home)
+ NFL z=(1.056*(rh-ra)+2.418*(qh-qa))/10+.206*home, K 7.281 (fallback .116*pm+.16*home); solve k=8 half-life 12wk hfa~1.7 prior below
+ NHL z=.8416*ov(incl .1 ice)+.7693*goalie+.049*home+.3058*b2b(away-home)+1.1409*missing skaters(injH-injA, no goalies), K 1.444
+ NCAAB z=.0664*(ov+inj)+.0992*(tr+3.2home+inj)-.0487*home, K 6.611 (ov only .1734/-.0919; tr only .1566/-.0167)
+ NCAAF z=.0302*(ov+inj)+.0756*(tr+3home+inj)+.0045*home, K 8.93 (ov only .1078/.0266; tr only .1017/.0157)
+ Spread z(home cover): NCAAB lerp(fresh,.10,.641)*clip(gap,8)/10; NBA lerp(0,.3)*gap8/10+lerp(.2,.1)*clip(luck,5)/10; NCAAF .15*fresh; NFL .05
+ Total z(over): NCAAB fresh*.40*clip8/10+(1-fresh)*(moved our way .5+ ? .476*clip6/10:0); NBA fresh*.35*clip10/10 (total += .4*(lineup T now - usual)); NFL wind rule p .532/.597; NHL dist 25% ours/75% price
+ fresh = clamp((hoursToStart-2)/10,0,1), halved if the line moved 1+ since open.
+PLAYS: winner if price>=-400 and (big game or score>=60); spread/total if score>=55. tiers 'win' (follows news until start) and 'line' (locks). 1 unit each.
+Versions: nfl 4.0, ncaaf 5.0, nba 5.0, ncaab 8.0, nhl 5.0; app 6.0.0; MODEL 6.0; PROMPT p13.
+NBA prior r' (halved, by ESPN id): 1:1.0,2:2.8,3:-2.6,4:-1.8,5:1.6,6:-2.5,7:.5,8:2.1,9:.2,10:1.2,11:-2.9,12:.9,13:-.3,14:.9,15:-1.3,16:.9,17:-2.4,18:2.7,19:.2,20:-.6,21:.9,22:.6,23:-1.9,24:2.1,25:3.8,26:-2.7,27:-3.9,28:.5,29:-2.4,30:2.3
+NFL priors/QB table: run  NFL_DATA=<folder with the nflverse files> ANYA=1 PTS=1 K=8 REG=0.65 EXPORT=1 node research/bt_nfl_win.mjs
+Sleeper weekly player logs: api.sleeper.com/stats/<nba|nhl|nfl>/<yr>/<week>?season_type=regular (NBA/NHL weeks start Monday; stats.sp = seconds played)
+
+Found while checking the live page (Dec 28): Sleeper's season files for past years have seconds played (`sp`) and no `min`, so last
+ season's player totals weren't loading; app.js reads either. With them in, live player values match the harness (CLE 3.9, BOS 0.8 on Dec 27-28).
+Totals: NBA and NCAAB use our own total alone (as tested); the NFL's stays 80% ours, 20% the others.
