@@ -46,3 +46,8 @@ MoneyPuck-style expected goals -> not used (bt_nhl_xg.mjs; 3,450 games, 2,345 wi
 StatsBomb, Football-Data.org: soccer only.
 Checked: the site's quarterback and team numbers match the test's (2026, weeks 5, 10 and 14: quarterbacks within .003 points a game,
  teams within .1 on average, .26 at most).
+
+6.3.0 (Dec 28, 2026): what a missing player is worth in college, from 18 bowls. Our number without anyone missing against
+ DraftKings' spread, explained by quarterbacks out (share of the season played) and full-time starters out (snaps / 700), away
+ minus home: quarterback 4.0 (standard error 2.6), starter 1.00 (0.46). The NFL's fit on 2,834 games gives 1.07 a starter, so
+ that's the value; 5 for a quarterback. Average gap to the line 4.26 points before, 3.9 after. A small check, not a backtest.
