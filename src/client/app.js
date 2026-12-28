@@ -2103,7 +2103,7 @@ function wxChip(g) {
   }
   const k = wxKind(w);
   const bits = [w.temp != null ? `${Math.round(w.temp)}°` : '', w.gust != null && w.gust >= 10 ? `${Math.round(w.gust)} mph` : ''].filter(Boolean).join(' · ');
-  return `<span class="wx" title="${esc(WX_LABEL[k])}"><span class="${k}">${WX[k]}</span>${esc(bits || WX_LABEL[k])}</span>`;
+  return `<span class="wx" title="${esc(`${WX_LABEL[k]}${w.gust != null ? `, gusts to ${Math.round(w.gust)} mph` : ''}`)}"><span class="${k}">${WX[k]}</span>${esc(bits || WX_LABEL[k])}</span>`;
 }
 function wxFact(g) {
   if (LEAGUES[g.league].kind !== 'football' || g.state === 'post') return '';
@@ -2133,7 +2133,7 @@ function reasonText(g, pick) {
   }
   if (w.kind === 'spread') return `Our number is ${fmtNum(w.gap)} ${u} off the line`;
   if (w.kind === 'total') return `Our total is ${fmtNum(w.gap)} ${u} ${b.side === 'over' ? 'over' : 'under'} the line`;
-  if (w.kind === 'wind') return `Wind: ${w.mph} mph at kickoff`;
+  if (w.kind === 'wind') return `Wind: ${w.mph} mph at kickoff${g.wx && g.wx.gust > w.mph + 1 ? `, gusts to ${Math.round(g.wx.gust)}` : ''}`; // (the gusts are the number by the weather icon)
   return 'Mostly DraftKings’ own price';
 }
 // A short reason from a pick's saved explanation (a pick saved on another device, or a while ago).
