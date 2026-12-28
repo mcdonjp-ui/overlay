@@ -168,7 +168,7 @@ game('ncaab', 'JAX', 'FLA', at(1, 18, 0), venue='Exactech Arena', city='Gainesvi
 game('ncaab', 'MIA', 'AUB', at(0, 19, 30), venue='Neville Arena', city='Auburn, AL', indoor=True, bc='SECN', offset=-1.0)
 
 # NCAAF: Thursday night + a Saturday slate at +3
-game('ncaaf', 'OHIO', 'TOL', at(1, 18, 0), venue='Glass Bowl', city='Toledo, OH', indoor=False, bc='ESPN2', offset=1.0, wx=dict(temperature=41, highTemperature=43, lowTemperature=39, gust=21, precipitation=55, conditionId='12'))
+game('ncaaf', 'OHIO', 'TOL', at(1, 11, 0), venue='Glass Bowl', city='Toledo, OH', indoor=False, bc='ESPN2', offset=1.0, wx=dict(temperature=41, highTemperature=43, lowTemperature=39, gust=21, precipitation=55, conditionId='12'))
 game('ncaaf', 'ORE', 'OSU', at(3, 11, 0), venue='Ohio Stadium', city='Columbus, OH', indoor=False, bc='FOX', offset=-2.0, wx=dict(temperature=55, highTemperature=55, lowTemperature=55, gust=12, precipitation=0, conditionId='4'))
 game('ncaaf', 'UGA', 'MISS', at(3, 14, 30), venue='Vaught-Hemingway Stadium', city='Oxford, MS', indoor=False, bc='CBS', offset=1.5, wx=dict(temperature=66, highTemperature=68, lowTemperature=60, gust=8, precipitation=10, conditionId='2'))
 game('ncaaf', 'TEX', 'MIZ', at(3, 11, 0), venue='Faurot Field', city='Columbia, MO', indoor=False, bc='ABC', offset=-1.0, wx=dict(temperature=50, highTemperature=52, lowTemperature=47, gust=17, precipitation=30, conditionId='6'))
@@ -243,6 +243,9 @@ def dk_odds(g):
             'moneyline': {'home': {'open': {'odds': s(mh_o)}, 'close': {'odds': s(mh)}}, 'away': {'open': {'odds': s(ma_o)}, 'close': {'odds': s(ma)}}}}
 
 
+VENUE_ID = {'Glass Bowl': '3739', 'Ohio Stadium': '3861'}  # ESPN's ids: the college wind forecast goes by them (6.1)
+
+
 def event_json(g):
     L = LEAGUE[g['lg']]
     a, h = L['teams'][g['away']], L['teams'][g['home']]
@@ -259,7 +262,7 @@ def event_json(g):
         'status': {'type': {'state': st[0], 'completed': st[1], 'description': st[2], 'detail': st[3], 'shortDetail': st[3]}},
         'competitions': [{
             'id': g['id'], 'neutralSite': g['neutral'],
-            'venue': {'fullName': g['venue'], 'address': {'city': g['city'].split(',')[0], 'state': (g['city'].split(', ') + [''])[1]}, **({'indoor': g['indoor']} if g['indoor'] is not None else {})},
+            'venue': {'id': VENUE_ID.get(g['venue'], '0'), 'fullName': g['venue'], 'address': {'city': g['city'].split(',')[0], 'state': (g['city'].split(', ') + [''])[1]}, **({'indoor': g['indoor']} if g['indoor'] is not None else {})},
             'broadcasts': ([{'market': m, 'names': [n]} for m, n in g['bc']] if isinstance(g['bc'], list) else [{'market': 'national', 'names': [g['bc']]}]) if g['bc'] else [],
             'competitors': [comp(h, 'home', sc[1]), comp(a, 'away', sc[0])],
             **({'odds': [dk_odds(g)]} if g['state'] in ('pre', 'post') else {}),
@@ -338,7 +341,7 @@ def sleeper_qb_week(wk):
             nm = 'Kirk Cousins'
         first, last = nm.split(' ', 1)
         cous = nm == 'Kirk Cousins'
-        rows.append({'player_id': 'q' + t['abbr'], 'team': NFL_SLP.get(t['abbr'], t['abbr']), 'week': wk, 'stats': {'pass_att': 34, 'pass_yd': 170 if cous else round(225 + 12 * t['s']), 'pass_td': 0 if cous else 2, 'pass_int': 2 if cous else 1, 'pass_sack': 2, 'pass_sack_yds': 13},
+        rows.append({'player_id': 'q' + t['abbr'], 'team': NFL_SLP.get(t['abbr'], t['abbr']), 'week': wk, 'stats': {'pass_att': 34, 'pass_yd': 170 if cous else round(225 + 12 * t['s']), 'pass_td': 0 if cous else 2, 'pass_int': 2 if cous else 1, 'pass_sack': 2, 'pass_sack_yds': 13, 'rush_att': 4, 'rush_yd': 18, 'rush_td': 0, 'fum_lost': 0},
                      'player': {'first_name': first, 'last_name': last, 'position': 'QB', 'team': t['abbr']}})
     return rows
 
@@ -909,7 +912,8 @@ class H(BaseHTTPRequestHandler):
         if p == '/v1/forecast':  # Open-Meteo: windy at Soldier Field (15 mph), calm everywhere else
             d0 = datetime.strptime(q.get('start_date', '2026-01-01'), '%Y-%m-%d')
             hours = [(d0 + timedelta(hours=i)).strftime('%Y-%m-%dT%H:00') for i in range(48)]
-            mph = 15.0 if abs(float(q.get('latitude', 0)) - 41.862) < 0.01 else 5.0
+            CALLS.setdefault('wind', []).append(f"{q.get('latitude')},{q.get('longitude')}")
+            mph = 15.0 if abs(float(q.get('latitude', 0)) - 41.862) < 0.01 or q.get('latitude') == '41.66' else 5.0
             return self.send({'timezone': 'GMT', 'hourly_units': {'wind_speed_10m': 'mp/h'},
                               'hourly': {'time': hours, 'wind_speed_10m': [mph] * 48, 'wind_gusts_10m': [round(mph * 1.6, 1)] * 48}})
         m = re.match(r'^/apis/site/v2/sports/(.+)/(scoreboard|injuries|summary)$', p)
@@ -965,7 +969,7 @@ class H(BaseHTTPRequestHandler):
             CALLS['odds'] += 1
             return self.send(odds(ODDS2LG[m.group(1)]), headers={'x-requests-remaining': str(19850 - CALLS['odds'] * 3), 'x-requests-used': str(150 + CALLS['odds'] * 3), 'x-requests-last': '3'})
         if p == '/__calls':
-            return self.send({'claude': len(CALLS['claude']), 'odds': CALLS['odds'], 'lastPacket': CALLS['claude'][-1] if CALLS['claude'] else None})
+            return self.send({'claude': len(CALLS['claude']), 'odds': CALLS['odds'], 'wind': sorted(set(CALLS.get('wind', []))), 'weeks': len(set(CALLS.get('weeks', []))), 'lastPacket': CALLS['claude'][-1] if CALLS['claude'] else None})
         self.send({'error': 'not found', 'path': p}, 404)
 
     def do_POST(self):

@@ -232,7 +232,7 @@ assert.equal(pm.total.line, 42.5);
 ok('sharp books weighted');
 
 // --- every sport has its own model, version, sources, inputs and test record (6.0)
-for (const [k, v] of Object.entries({ ncaab: '8.0', nfl: '4.0', nba: '5.0', nhl: '5.0', ncaaf: '5.0' })) {
+for (const [k, v] of Object.entries({ ncaab: '8.0', nfl: '4.1', nba: '5.0', nhl: '5.0', ncaaf: '5.1' })) {
   const S = M.sportModel(k), T6 = S.tests;
   assert.ok(S && S.version === v && S.K > 0 && S.sources.length >= 3 && S.inputs.length >= 3, `${k} model ${S && S.version}`);
   for (const b of ['all', 'big', 'hi']) assert.ok(T6[b][0] > 0.55 * T6[b][1] && T6[b][0] < T6[b][1], `${k} ${b}: a real record`);
@@ -309,10 +309,13 @@ near(zOf(nbF), 0.1544 * (3 + 2.2 - 2) - 0.1359, 1e-9, 'without the player stats:
 assert.equal(M.projectGame({ league: 'nba', labels, pi: { home: { bpi: 3 }, away: { bpi: 0 } }, dk: dkOf(-3.5, 228, -160, 135) }).best, null, 'no Overlay rating: no scores');
 ok('NBA 5.0');
 
-// --- NFL 4.0: tonight's quarterbacks
+// --- NFL 4.1: tonight's quarterbacks and who's missing
 const nfO = { home: 3, away: -1, total: 44 }, qbs = { home: { r: 2, q: 1.5, name: 'A. Starter' }, away: { r: -1, q: -1.8, name: 'B. Backup', out: 'C. Hurt' } };
 const nf = M.projectGame({ league: 'nfl', labels, overlay: { ...nfO, qb: qbs }, injuries: { home: { adj: -5, adjNoQb: -1 }, away: { adj: 0, adjNoQb: 0 } } });
-near(zOf(nf), 0.1056 * 3 + 0.2418 * 3.3 - 0.1056 + 0.206, 1e-9, 'teams, quarterbacks, other injuries and home field'); assert.equal(nf.proj.qbs.away.out, 'C. Hurt');
+near(zOf(nf), 0.08932 * 3 + 0.25732 * 3.3 - 0.1387 + 0.2248, 1e-9, 'teams, quarterbacks, missing starters and home field');
+near(nf.proj.pieces.find(x => x.key === 'missing').pts, -0.1387 * 7.202, 0.006, 'a missing starter takes about a point off');
+const nfT = (a, q) => M.projectGame({ league: 'nfl', labels, overlay: { ...nfO, qb: qbs }, injuries: { home: { adj: a, adjNoQb: a - q, adjQb: q }, away: { adj: 0, adjNoQb: 0, adjQb: 0 } } }).proj.ours.total;
+near(nfT(0, 0) - nfT(-3, 0), 0, 1e-9, 'three starters out: the total stays put'); near(nfT(0, 0) - nfT(-4, -4), 4, 1e-9, 'the quarterback out: it drops'); assert.equal(nf.proj.qbs.away.out, 'C. Hurt');
 near(zOf(M.projectGame({ league: 'nfl', labels, overlay: nfO })), 0.116 * 4 + 0.16, 1e-9, 'no quarterback data: the team ratings');
 p = M.projectGame({ league: 'nfl', labels, overlay: { ...nfO, qb: qbs }, dk: dkOf(-3.5, 44.5, -170, 145), major: true, hoursToStart: 48 });
 assert.ok(p.best.play && p.sp.conf <= 51 && p.tot.conf <= 51 && !p.sp.play && !p.tot.play, 'NFL spreads and totals stay at a coin flip');
@@ -320,7 +323,7 @@ const windy = (tot, w, extra = {}) => M.projectGame({ league: 'nfl', labels, ove
 p = windy(40, 12.4); assert.ok(p.side === 'under' && p.conf === 60 && p.play && p.why.kind === 'wind' && p.why.mph === 12, 'wind, and our total under too: 60'); assert.deepEqual(p.why.rec, [135, 75]);
 p = windy(47, 12.4); assert.ok(p.side === 'under' && p.conf === 53 && !p.play, 'wind alone: 53');
 assert.ok(windy(40, 8.9).conf <= 51 && windy(40, 15, { outdoor: false }).conf <= 51 && windy(40, 15, { hoursToStart: 40 }).conf <= 51, 'light wind, a roof, or a forecast too far out: nothing');
-ok('NFL 4.0');
+ok('NFL 4.1');
 
 // --- NHL 5.0: goalies, a second night in a row, missing skaters
 const hkR = { home: { off: 3.3, def: 2.8 }, away: { off: 2.9, def: 3.2 } }, hkIn = (o = {}, extra = {}) => ({ league: 'nhl', labels, lg: 3.05, ratings: hkR, overlay: { home: 0.3, away: -0.1, ...o }, ...extra });
@@ -342,7 +345,7 @@ assert.ok(RT.nhlGoalieAdj(gkS, { g1: [30, 300] }, 'P', 'Q', 'g1', 'g3').home < g
 assert.equal(RT.nhlGoalieAdj(gkS, null, 'P', 'Q', 'g1', ''), null, 'a starter unknown: no adjustment');
 ok('NHL 5.0');
 
-// --- college football 5.0
+// --- college football 5.1
 const cfz = (o, tr, extra = {}) => zOf(M.projectGame({ league: 'ncaaf', labels, overlay: o, tr, ratings: { home: { fpi: 10 }, away: { fpi: 4 } }, ...extra })), H3 = RT.CFB_RATE.hfa;
 near(cfz({ home: 10, away: 2 }, { home: 9, away: 3 }), 0.0302 * (8 + H3) + 0.0756 * (6 + H3) + 0.0045, 1e-9, 'ours and TeamRankings');
 near(cfz({ home: 10, away: 2 }, { home: 9, away: 3 }, { neutral: true }), 0.0302 * 8 + 0.0756 * 6, 1e-9, 'a bowl: neutral');
@@ -350,7 +353,11 @@ near(cfz({ home: 10, away: 2 }, null, { neutral: true }), 0.1078 * 8, 1e-9, 'our
 assert.equal(M.projectGame({ league: 'ncaaf', labels, ratings: { home: { fpi: 10 }, away: { fpi: 4 } }, dk: dkOf(-3.5, 52.5, -170, 145), major: true }).best, null, 'FPI alone: no scores');
 p = M.projectGame({ league: 'ncaaf', labels, neutral: true, overlay: { home: 20, away: 0 }, tr: { home: 12, away: 2 }, dk: dkOf(-3.5, 52.5, -170, 145), major: true, hoursToStart: 60 });
 assert.ok(p.best.play && p.best.side === 'home' && !p.sp.play, 'every bowl gets a winner; its spread stays close to 50 (' + p.sp.conf + ')');
-ok('college football 5.0');
+const cfW = (w, extra = {}) => M.projectGame({ league: 'ncaaf', labels, overlay: { home: 10, away: 2 }, tr: { home: 9, away: 3 }, dk: dkOf(-3.5, 52.5, -170, 145), outdoor: true, wind: w, hoursToStart: 10, ...extra });
+p = cfW(14.2).tot; assert.ok(p.side === 'under' && p.conf === 55 && p.play && p.why.kind === 'wind' && p.why.mph === 14 && p.why.our === null, 'a windy college game: the under at 55, even before our own total is in ' + JSON.stringify(p && p.why));
+assert.deepEqual(p.why.rec, [729, 587]);
+assert.equal(cfW(11.9).tot, null, 'under 12 mph and no total of ours: no score'); assert.equal(cfW(20, { outdoor: false }).tot, null, 'indoors: no'); assert.equal(cfW(20, { hoursToStart: 40 }).tot, null, 'too early for the forecast: not yet');
+ok('college football 5.1');
 
 // --- players: a team is its players' value for the minutes they'd play tonight (NBA)
 const box = (date, team, men) => ({ date, team, P: men });
@@ -376,10 +383,12 @@ const qgames = [], qlogs = [];
 for (let w = 1; w <= 8; w++) { qgames.push(qg(w, 'X', 'Y', w === 8 ? 10 : 27, 20)); qlogs.push(ql(w, 'X', w === 8 ? 'Backup Bob' : 'Ace', w === 8 ? 120 : 310, w === 8 ? 0 : 3, w === 8 ? 2 : 0), ql(w, 'Y', 'Joe', 230, 1, 1)); }
 const nq = RT.solveNflQb(qgames, qlogs, {});
 assert.ok(nq.q('Ace') > nq.q('Joe') + 1 && nq.q('Joe') > nq.q('Backup Bob'), `passing rates them: ${[nq.q('Ace'), nq.q('Joe'), nq.q('Backup Bob')].map(x => x.toFixed(1))}`);
+const runQ = car => RT.solveNflQb(qgames, qlogs.map(x => (x.name === 'Ace' ? { ...x, ...car } : x)), {}).q('Ace');
+assert.ok(runQ({ car: 8, ryd: 60, rtd: 0.5, fl: 0 }) > nq.q('Ace') && runQ({ car: 5, ryd: 5, rtd: 0, fl: 1 }) < nq.q('Ace'), '6.1: good runs help him, bad ones and lost fumbles hurt');
 near(nq.q('Nobody'), nq.backup, 1e-9, 'a quarterback with no games: a backup'); assert.deepEqual(nq.starts.get('X').map(x => x.name).slice(-2), ['Ace', 'Backup Bob'], 'who started each week');
 const noQ = RT.solveNflQb(qgames, qlogs.map(x => ({ ...x, name: 'Same' })), {});
 assert.ok(noQ.r.get('X') < nq.r.get('X') + 3 && Number.isFinite(noQ.r.get('X')), 'teams are rated with the quarterback taken out');
-near(RT.solveNflQb([], [], { prior: { ace: [60, 500] }, key: () => 'ace' }).q('Ace'), 20 * (220 * -0.09 + 60) / 720, 1e-9, 'before week 1: last season, pulled toward a backup');
+near(RT.solveNflQb([], [], { prior: { ace: [60, 500] }, key: () => 'ace' }).q('Ace'), 20 * (250 * -0.09 + 60) / 750, 1e-9, 'before week 1: last season, pulled toward a backup');
 ok('NFL quarterbacks');
 
 // --- Overlay's own ratings
@@ -526,7 +535,7 @@ assert.ok(IJ.sleeperHockeyLine({ gp: 20, points: 10, minutes_on_ice: 400 }, 'D')
 const vasS = IJ.sleeperHockeyLine({ gp: 30, gs: 29, goalie_saves: 780, goalie_shots_against: 850 }, 'G');
 assert.ok(vasS.goalie && vasS.gs === 29); near(IJ.hockeyValue(vasS), IJ.hockeyValue(vas), 1e-9, 'a goalie, the same from Sleeper (capped)');
 assert.equal(IJ.playerKey('Jaren Jackson Jr.'), IJ.playerKey('Jaren Jackson')); assert.equal(IJ.playerKey('Nikola Jokić'), 'nikola jokic');
-near(IJ.nflValue('QB', 0.95), 4.275, 1e-9, 'starting QB'); near(IJ.nflValue('G', 1), 0.3, 1e-9); near(IJ.nflValue('XX', 1), 0.2, 1e-9);
+near(IJ.nflValue('QB', 0.95), 4.275, 1e-9, 'starting QB'); near(IJ.nflValue('G', 1), 1.07, 1e-9, 'a full-time starter: about a point'); near(IJ.nflValue('CB', 0.5), 0.535, 1e-9, 'half the snaps: half that'); assert.equal(IJ.nflValue('LB', 0.14), 0, 'a backup: nothing'); near(IJ.nflValue('P', 1), 0.1, 1e-9);
 assert.equal(IJ.cfbValue('passingLeader', 'QB'), 6); assert.equal(IJ.cfbValue(null, 'QB'), 0.5);
 assert.equal(IJ.teamGames('17-9-2'), 28);
 // a team's total: value × games-played share × chance he misses, capped

@@ -1,6 +1,7 @@
 """End-to-end check of the site against the local Worker + mock upstreams.
 Usage: python3 e2e.py <outdir>"""
 import sys, os, json, time
+from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 
 OUT = sys.argv[1]
@@ -222,6 +223,10 @@ with sync_playwright() as p:
     import urllib.request
     calls = json.load(urllib.request.urlopen('http://127.0.0.1:9911/__calls'))
     calls.pop('lastPacket', None)
+    # 6.1: the wind forecast for the open-air football games in the next day and a half, college by venue
+    from datetime import datetime as _dt, timedelta as _td
+    _k = _dt.now(ZoneInfo('America/Chicago')).replace(hour=11, minute=0) + _td(days=1)
+    if (_k - _dt.now(ZoneInfo('America/Chicago'))) < _td(hours=36) and '41.66,-83.61' not in (calls.get('wind') or []): problems.append(f'no wind forecast asked for at the Glass Bowl: {calls.get("wind")}')
     ctx.close()
 
     # --- mobile, dark

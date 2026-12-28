@@ -30,13 +30,13 @@ def fresh_packet(pg):
     return None
 
 # league tab, team abbreviation in the game, injured player, the most he can cost, text his line must show
-# (Romeo Doubs: out the last three of eight games, so half the snaps: 0.6 x 0.5 = 0.30, and the panel says so)
+# (Romeo Doubs: out the last three of eight games, so half the snaps: 1.07 x 0.5 = 0.54, and the panel says so)
 # 5.3: Coby White's and Zach Hyman's numbers come from Sleeper's file (different from their ESPN lines in
 # the mock); Deandre Ayton isn't in it, so his are ESPN's. 5.4.3: no fantasy adds or drops anywhere, and
 # the NFL's injuries note doesn't mention Sleeper (the NBA's and NHL's credit it for player numbers).
 # 6.0: the cost is what his absence takes off our own number: an NBA player's from tonight's lineup (Ayton
 # isn't in Sleeper's game logs, so he has no cost), an NFL quarterback's from the gap to his backup.
-CASES = [('NFL', 'ATL', 'Michael Penix Jr.', 4.6, ''), ('NFL', 'GB', 'Romeo Doubs', 0.31, 'out 3 games'), ('NBA', 'CHI', 'Coby White', 6, '26 pts in 36 min'),
+CASES = [('NFL', 'ATL', 'Michael Penix Jr.', 4.6, ''), ('NFL', 'GB', 'Romeo Doubs', 0.55, 'out 3 games'), ('NBA', 'CHI', 'Coby White', 6, '26 pts in 36 min'),
          ('NBA', 'LAL', 'Deandre Ayton', None, '15 pts in 30 min'), ('NHL', 'EDM', 'Zach Hyman', 0.3, '14 pts in 15 games'), ('NCAAB', 'DUKE', 'C. Foster', 6, ''),
          ('NCAAF', 'OSU', 'J. Sayin', 6.01, '')]
 with sync_playwright() as p:
@@ -88,7 +88,7 @@ with sync_playwright() as p:
                 problems.append(f'{tab}: {who} costs {m.group(1)}, expected (0, {most}]')
             if must and must not in hit:
                 problems.append(f'{tab}: {who} line lacks {must!r}: {hit!r}')
-        want = {'NFL': 'Quarterbacks' if abbr == 'ATL' else 'Other injuries', 'NBA': 'Players tonight'}.get(tab, 'Missing players')
+        want = {'NFL': 'Quarterbacks' if abbr == 'ATL' else 'Missing starters', 'NBA': 'Players tonight'}.get(tab, 'Missing players')
         row_ = next((t for t in pieces if t.startswith(want)), None)
         notes.append(f'{tab} {abbr} piece: {row_!r}')
         if not row_: problems.append(f'{tab} {abbr}: our number has no {want!r} piece: {pieces}')

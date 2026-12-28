@@ -9,10 +9,10 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else 'test/out'
 notes, problems = [], []
 JARGON = ['grade', 'graded', 'Beat the close', '0.5u', '1u', '2u', 'in testing', 'pts from', 'Lean', 'Solid', 'Strong', 'LEAN', 'SOLID', 'STRONG', 'log-odds', 'calibrated', 'model', 'walk-forward', 'closing line']
 NEED = ['Every pick has one number: our confidence, out of 100', '50 is a coin flip. 70 is right 7 times in 10', 'Rockets to win, 72', 'who wins, the spread and the total',
-        'How often we’re right about who wins', 'Big games', 'Scored 60+', 'Every game', '66%', '70%', '59%', '72%', 'of 3,596', 'of 609', 'of 840',
+        'How often we’re right about who wins', 'Big games', 'Scored 60+', 'Every game', '66%', '70%', '59%', '72%', 'of 2,834', 'of 609', 'of 840',
         'Each sport is picked its own way', 'Every player’s stats and minutes this season', 'quarterbacks', 'goalies', 'TeamRankings', '60% ours, 40% theirs',
         'Big games always get a pick', 'Every NFL game, every bowl and playoff game, every game on national TV, and college games with ranked teams', 'Other games are picks when we’re at 60 or more',
-        'Spreads and totals', 'We call one a pick at 55 or more', '59%', 'of 506', '57%', 'of 622', 'of 147', 'only wind has beaten the total',
+        'Spreads and totals', 'We call one a pick at 55 or more', '59%', 'of 506', '57%', 'of 622', 'of 147', 'only wind has beaten the total: with 12 mph or more at kickoff, college games stayed under 55% of 1,316',
         'Being right isn’t the same as making money', 'At −250, $5 wins only $2', 'right 71% of the time just to break even', 'lost about 2 to 6 cents per dollar', 'look at the price before you bet',
         'When a pick counts', 'the last one counts', 'saved at the line where we first took it']
 

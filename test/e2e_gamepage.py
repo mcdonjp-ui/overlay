@@ -3,6 +3,8 @@
 # sections that stay open once you open them. Checks a game in every sport on a computer and a phone,
 # how the winner's number is put together, and the unit setting.
 import json, re, sys
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 BASE = 'http://127.0.0.1:8787'
 notes, problems = [], []
@@ -69,6 +71,19 @@ def check_game(pg, label, tab, abbr):
     pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
 
 
+# 6.1: 15 mph at the Glass Bowl tomorrow at 11: the under at 55, from the wind (forecasts count from 30 hours out)
+def check_wind(pg, label):
+    now = datetime.now(ZoneInfo('America/Chicago')); hrs = (now.replace(hour=11, minute=0, second=0) + timedelta(days=1) - now).total_seconds() / 3600
+    if hrs > 30: notes.append('wind check skipped: the game is %.0f hours away' % hrs); return
+    pg.click('.tab:has-text("NCAAF")'); pg.wait_for_timeout(400)
+    if pg.locator('.seg button:has-text("All")').count(): pg.click('.seg button:has-text("All")'); pg.wait_for_timeout(300)
+    pg.locator('.game:has(.ab:text-is("TOL"))').first.click(); pg.wait_for_selector('.sheet .scores .score-c', timeout=8000); pg.wait_for_timeout(600)
+    card = pg.locator('.sheet .scores .score-c').nth(2).inner_text()
+    if label == 'desktop': notes.append({'wind': card})
+    if '55' not in card or 'Under' not in card or 'Why About 15 mph of wind is forecast at kickoff. Games that windy stayed under 729 of 1,316 times (55%).' not in card: problems.append(f'{label}: the windy game has no under pick: {card!r}')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     for label, vp in (('desktop', {'width': 1280, 'height': 900}), ('phone', {'width': 390, 'height': 844})):
@@ -80,6 +95,7 @@ with sync_playwright() as p:
         pg.wait_for_selector('.play', timeout=25000); pg.wait_for_timeout(2500)
         calls_before = json.loads(pg.evaluate("fetch('http://127.0.0.1:9911/__calls').then(r => r.text()).catch(() => '{}')") or '{}')
         for tab, abbr in GAMES: check_game(pg, label, tab, abbr)
+        check_wind(pg, label)
         if label == 'desktop':
             # sections start closed; one opened stays open on the next game; Claude writes only when asked
             pg.click('.tab:has-text("NFL")'); pg.wait_for_timeout(300)
