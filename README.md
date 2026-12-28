@@ -1,4 +1,4 @@
-# Overlay — source (v5.4.2)
+# Overlay — source (v5.4.3)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -275,5 +275,8 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   weather line shows only when the weather changes the game (weatherMatters: 15+ mph gusts, a 40%+
   chance of rain or snow, 32 degrees or colder, 90 or hotter, rain, storms, snow, fog or wind in the
   forecast, or a pick made for the wind); the page header shows the forecast either way.
+  5.4.3 (Dec 28): the fantasy adds and drops are gone (James has no use for them): off the NFL game
+  pages, out of Claude's packet (fantasyBuzz) and prompt (p12), and the worker's kind=trending route is
+  removed. Sleeper stays for its player stats.
 - Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
   DraftKings' closing line beside each pick and shows how often the line moved toward it.
