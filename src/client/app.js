@@ -246,7 +246,7 @@ function parseEvent(ev, lk) {
     post: Number(ev.season && ev.season.type) === 3, // 4.9: bowls and playoffs
     note, cfp: lk === 'ncaaf' && /college football playoff|\bcfp\b|national championship/i.test(note), // 5.1.1
     statusText: st.shortDetail || st.detail || st.description || '',
-    neutral: !!c.neutralSite, venue: (c.venue && c.venue.fullName) || '',
+    neutral: !!c.neutralSite, venue: (c.venue && c.venue.fullName) || '', venueId: String((c.venue && c.venue.id) || ''),
     city: [c.venue && c.venue.address && c.venue.address.city, c.venue && c.venue.address && c.venue.address.state].filter(Boolean).join(', '),
     indoor: c.venue && typeof c.venue.indoor === 'boolean' ? c.venue.indoor : null,
     broadcast: [...new Set((c.broadcasts || []).map((b, i) => [b.market === 'national' ? 0 : 1, i, b]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).flatMap(x => x[2].names || []))].join(' / '),
@@ -536,7 +536,7 @@ async function loadOverlayNfl(season, fresh) {
 const NFL_SLP = { 1: 'ATL', 2: 'BUF', 3: 'CHI', 4: 'CIN', 5: 'CLE', 6: 'DAL', 7: 'DEN', 8: 'DET', 9: 'GB', 10: 'TEN', 11: 'IND', 12: 'KC', 13: 'LV', 14: 'LAR', 15: 'MIA', 16: 'MIN', 17: 'NE', 18: 'NO', 19: 'NYG', 20: 'NYJ', 21: 'PHI', 22: 'ARI', 23: 'PIT', 24: 'LAC', 25: 'SF', 26: 'SEA', 27: 'TB', 28: 'WAS', 29: 'CAR', 30: 'JAX', 33: 'BAL', 34: 'HOU' };
 // Every quarterback's line in every game, a week at a time (finished weeks are kept for good).
 async function loadQbLogs(season, upto, fresh) {
-  const key = `ov:qlg:nfl:${season}`, c = await Big.get(key), store = c && c.v === 1 ? c : { v: 1, w: {} }, now = Date.now(), want = [];
+  const key = `ov:qlg:nfl:${season}`, c = await Big.get(key), store = c && c.v === 2 ? c : { v: 2, w: {} }, now = Date.now(), want = []; // (v2: 6.1, with his runs)
   for (let w = 1; w <= upto; w++) { const x = store.w[w]; if (!x || (!x.done && (fresh || now - x.at > 30 * 60e3))) want.push(w); }
   let hit = 0;
   await pool(want, 4, async w => {
@@ -546,12 +546,12 @@ async function loadQbLogs(season, upto, fresh) {
     for (const x of list) {
       const st = (x && x.stats) || {}, p = x && x.player, n = k => Number(st[k]) || 0;
       if (!p || !x.team || !(n('pass_att') + n('pass_sack') >= 1)) continue;
-      rows.push([x.team, `${p.first_name || ''} ${p.last_name || ''}`.trim(), n('pass_att'), n('pass_yd'), n('pass_td'), n('pass_int'), n('pass_sack'), n('pass_sack_yds')]);
+      rows.push([x.team, `${p.first_name || ''} ${p.last_name || ''}`.trim(), n('pass_att'), n('pass_yd'), n('pass_td'), n('pass_int'), n('pass_sack'), n('pass_sack_yds'), n('rush_att'), n('rush_yd'), n('rush_td'), n('fum_lost')]);
     }
     if (rows.length || w < upto) { store.w[w] = { at: now, done: w < upto - 1, rows }; hit++; }
   });
   if (hit) await Big.set(key, store);
-  const out = Object.entries(store.w).flatMap(([w, x]) => x.rows.map(([team, name, att, yds, td, int, sk, skYds]) => ({ wk: Number(w), team, name, att, yds, td, int, sk, skYds })));
+  const out = Object.entries(store.w).flatMap(([w, x]) => x.rows.map(([team, name, att, yds, td, int, sk, skYds, car, ryd, rtd, fl]) => ({ wk: Number(w), team, name, att, yds, td, int, sk, skYds, car, ryd, rtd, fl })));
   if (!out.length && upto > 2) throw new Error('no quarterback logs');
   return out;
 }
@@ -1323,7 +1323,7 @@ function injuryFor(g, side, list) {
       // His share of the team's snaps is also the share of its season-long ratings he is part of, so a
       // player out for weeks already counts for less (no extra fade: most rating sources weigh the
       // whole season, and fading him again would leave those teams rated too high).
-      value = sn && !qbOff ? nflValue(sn.pos || i.pos, 1) : 0; share = sn ? sn.share : 0;
+      share = sn ? sn.share : 0; value = sn && !qbOff && share > 0 ? nflValue(sn.pos || i.pos, share) / share : 0; // (under 15% of the snaps: nothing)
       note = sn ? (qbOff ? 'not the starter lately' : `${Math.round(sn.share * 100)}% of snaps${sn.gone ? `, out ${sn.gone} game${sn.gone === 1 ? '' : 's'}` : ''}`) : '';
     } else if (lk === 'ncaaf') {
       const lead = (t.leaders || []).filter(l => CFB_LEAD[l.cat] && normName(l.name) === normName(i.full || i.name)).sort((a, b) => CFB_LEAD[b.cat] - CFB_LEAD[a.cat])[0];
@@ -1430,16 +1430,38 @@ const NFL_OPEN_AIR = { BAL: [39.278, -76.623], BUF: [42.774, -78.787], CAR: [35.
   CLE: [41.506, -81.7], DEN: [39.744, -105.02], GB: [44.501, -88.062], JAX: [30.324, -81.637], KC: [39.049, -94.484], MIA: [25.958, -80.239],
   NE: [42.091, -71.264], NYG: [40.814, -74.074], NYJ: [40.814, -74.074], PHI: [39.901, -75.168], PIT: [40.447, -80.016], SEA: [47.595, -122.332],
   SF: [37.403, -121.97], TB: [27.976, -82.503], TEN: [36.166, -86.771], WSH: [38.908, -76.864] };
-// The forecast wind (mph) for each open-air NFL game starting in the next 36 hours: the average of
+// 6.1: open-air college stadiums and bowl sites by ESPN's venue id (College Football Data's locations).
+const CFB_OPEN_AIR = new Map(('218:25.75,-80.38 347:43.07,-89.41 477:34.01,-118.29 499:32.78,-96.76 587:40.76,-111.85 721:33.77,-84.39 1056:34.16,-118.17 1400:33.15,-96.84 '
+  + '2031:25.75,-80.38 3504:53.34,-6.23 3558:42.27,-83.75 3601:32.28,-106.74 3608:32.41,-81.78 3615:42.34,-71.17 3616:32.71,-97.37 3619:32.23,-110.95 '
+  + '3622:39.05,-94.48 3625:35.85,-90.67 3626:44.06,-123.07 3628:35.23,-80.85 3630:36.13,-80.25 3632:40.81,-77.86 3634:29.65,-82.35 3636:39.2,-96.59 '
+  + '3644:29.89,-97.93 3646:36.13,-97.07 3647:30.71,-95.54 3651:38.44,-78.87 3652:28.61,-81.19 3653:43.6,-116.2 3654:33.79,-79.02 3657:33.21,-87.55 '
+  + '3660:36.81,-119.76 3662:33.82,-85.77 3665:38.99,-76.95 3666:30.22,-92.04 3670:35.8,-78.72 3674:36.15,-95.94 3683:38.02,-84.51 3689:32.38,-86.3 '
+  + '3693:33.46,-88.79 3695:39.66,-75.75 3696:41.14,-81.31 3697:30.44,-84.3 3699:35.6,-77.36 3700:41.38,-83.62 3712:30.32,-81.64 3713:39,-104.84 '
+  + '3715:26.38,-80.1 3725:35.85,-86.37 3726:40.01,-105.27 3735:32.84,-96.78 3738:42.09,-71.26 3739:41.66,-83.61 3752:40.45,-80.02 3757:38.56,-121.42 '
+  + '3764:41.93,-88.78 3765:47.65,-122.3 3766:32.48,-93.79 3768:41.07,-81.51 3772:42.01,-93.64 3775:38.42,-82.42 3776:32.53,-92.66 3784:33.59,-101.87 '
+  + '3785:32.6,-85.49 3786:43.58,-84.77 3787:35.91,-79.05 3792:36.21,-81.69 3793:41.66,-91.55 3795:30.61,-96.34 3796:36.98,-86.46 3799:37.22,-80.42 '
+  + '3801:40.26,-111.65 3805:35.12,-89.98 3806:39.9,-75.17 3810:36.17,-86.77 3814:39.28,-76.62 3815:31.33,-89.33 3816:39.55,-119.82 3817:32.53,-92.07 '
+  + '3820:46.73,-117.16 3825:33.2,-97.16 3830:39.18,-86.53 3831:37.87,-122.25 3832:40.1,-88.24 3833:38.96,-95.25 3834:40.82,-96.71 3835:35.21,-97.44 '
+  + '3836:34.68,-82.84 3838:38.94,-92.33 3841:41.39,-73.96 3842:39.65,-79.96 3852:38.98,-76.51 3853:35.96,-83.93 3854:39.13,-84.52 3855:41.7,-86.23 '
+  + '3861:40,-83.02 3873:38.21,-85.76 3876:39.32,-82.1 3878:37.2,-93.28 3886:27.98,-82.5 3887:36.07,-94.18 3892:41.76,-72.62 3893:44.56,-123.28 '
+  + '3895:29.72,-95.41 3905:41.75,-111.81 3907:40.44,-86.92 3910:30.28,-97.73 3912:42.26,-83.65 3917:33.95,-83.37 3918:36.89,-76.3 3919:40.22,-85.42 '
+  + '3923:38.03,-78.51 3935:37.32,-121.87 3936:42.73,-84.48 3940:37.43,-122.16 3946:31.77,-106.51 3947:33.43,-111.93 3948:25.96,-80.24 3953:44.98,-93.22 '
+  + '3958:30.41,-91.18 3965:43,-78.78 3971:35.07,-106.63 3973:36.14,-86.81 3974:34.36,-89.53 3975:31.8,-85.95 3980:42.29,-85.6 3982:36,-78.94 '
+  + '3984:41.31,-105.57 3985:42.38,-72.54 3992:37.35,-79.18 3994:33.97,-81.02 3996:39.52,-84.73 4013:28.54,-81.4 4102:40.83,-73.93 4205:32.71,-117.16 '
+  + '4245:42.35,-71.1 4246:33.74,-84.39 4250:41.95,-87.66 4418:35.31,-80.74 4727:31.56,-97.12 4728:29.72,-95.35 4729:29.94,-90.12 4779:25.06,-77.36 '
+  + '4899:34.03,-84.57 5388:40.57,-105.09 5960:42.06,-87.67 6526:30.7,-88.19 6577:40.51,-74.47 7220:21.29,-157.82 7221:33.52,-86.8 7311:32.78,-117.12 '
+  + '11823:42.07,-87.69').split(' ').map(x => { const [id, at] = x.split(':'); return [id, at.split(',').map(Number)]; }));
+const windSpot = (lk, g) => (lk === 'nfl' ? (g.neutral ? null : NFL_OPEN_AIR[g.home.abbr]) : CFB_OPEN_AIR.get(g.venueId)) || null;
+// The forecast wind (mph) for each open-air football game starting in the next 36 hours: the average of
 // the four hours from kickoff, as tested. gameId -> mph.
-async function loadWind(sb, fresh) {
+async function loadWind(lk, sb, fresh) {
   const out = new Map(), now = Date.now(), seen = new Set(), todo = [];
   for (const x of sb || []) if (x.ok) for (const ev of (x.v.data && x.v.data.events) || []) {
-    const g = parseEvent(ev, 'nfl');
+    const g = parseEvent(ev, lk);
     if (!g || seen.has(g.id)) continue;
     seen.add(g.id);
-    const t = Date.parse(g.date), c = NFL_OPEN_AIR[g.home.abbr];
-    if (g.state === 'pre' && !g.neutral && g.indoor !== true && c && t > now - 3600e3 && t < now + 36 * 3600e3) todo.push({ g, t, c });
+    const t = Date.parse(g.date), c = windSpot(lk, g);
+    if (g.state === 'pre' && g.indoor !== true && c && t > now - 3600e3 && t < now + 36 * 3600e3) todo.push({ g, t, c });
   }
   await pool(todo, 4, async ({ g, t, c }) => {
     const k = new Date(t).toISOString();
@@ -1479,7 +1501,6 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
       if (lk === 'nhl') jobs.ovr = settle(soft(loadOverlayNhl(endYearSeason(today), fresh), 15000));
       if (lk === 'nfl') jobs.epa = settle(loadNflverse(footballSeason(today), fresh));
       if (lk === 'nfl') jobs.ovr = settle(soft(loadOverlayNfl(footballSeason(today), fresh), 12000));
-      if (lk === 'nfl') jobs.wind = settle(soft(jobs.sb.then(sb => loadWind(sb, fresh)), 9000));
       if (lk === 'nba') { jobs.eff = settle(loadNbaEfficiency(fresh)); jobs.ovr = settle(soft(loadOverlayNba(endYearSeason(today), fresh), 15000)); }
     } else {
       const season = lk === 'ncaaf' ? footballSeason(today) : endYearSeason(today);
@@ -1487,6 +1508,7 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
       if (lk === 'ncaab') { jobs.pace = settle(loadPace(fresh)); jobs.tv = settle(loadTorvik(season, fresh)); jobs.ovr = settle(soft(loadOverlayNcaab(season, fresh), 15000)); }
       if (lk === 'ncaaf') jobs.ovr = settle(soft(loadOverlayNcaaf(season, fresh), 25000));
     }
+    if (L.kind === 'football') jobs.wind = settle(soft(jobs.sb.then(sb => loadWind(lk, sb, fresh)), 9000));
     // Other sites' models: DRatings for every sport, TeamRankings for all but hockey.
     jobs.dr = settle(loadDRatings(lk, fresh));
     if (lk !== 'nhl') jobs.tr = settle(loadTeamRankings(lk, fresh));
@@ -1536,7 +1558,6 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
       if (R.epa) next.epa = R.epa.ok ? R.epa.v : (raw.epa || null);
       if (R.eff) next.eff = R.eff.ok ? R.eff.v : (raw.eff || null);
       if (R.ovr) next.ovr = R.ovr.ok ? R.ovr.v : (raw.ovr || null);
-      if (R.wind) next.wind = R.wind.ok ? R.wind.v : (raw.wind || null);
     } else if (R.pi) {
       next.pi = R.pi.ok ? R.pi.v : (raw.pi || new Map());
       if (R.pace) next.pace = R.pace.ok ? R.pace.v : (raw.pace || null);
@@ -1547,6 +1568,7 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
       if (R.ovr) next.ovr = lk === 'ncaaf' ? (R.ovr.ok ? R.ovr.v : raw.ovr || null) : (R.ovr.ok && mapOverlay(R.ovr.v, names)) || raw.ovr || null;
       if (!next.pi.size) errors.push('Power ratings unavailable right now');
     }
+    if (R.wind) next.wind = R.wind.ok ? R.wind.v : (raw.wind || null); // both football leagues
     if (R.inj) next.inj = R.inj.ok ? parseInjuries(R.inj.v.data) : (raw.inj || new Map());
     if (R.cov) next.inj = R.cov.ok ? mapCovers(R.cov.v, games, id => lk !== 'ncaab' || !next.tv || next.tv.teams.has(id)) : (raw.inj || new Map());
     // Each injured player's numbers (a slow load counts as missing this time and is kept for the next).
@@ -1609,7 +1631,7 @@ function computeGame(g) {
   // 6.0: what the winner models need beside each team's injuries: the NFL's without the quarterback (he's
   // rated on his own), hockey's without the goalie (tonight's starter is).
   const less = (inj, skip) => -Math.min(INJ_CAP[g.league] ?? 10, inj.flagged.filter(f => !skip.test(f.pos)).reduce((t, f) => t + f.pts, 0));
-  if (g.league === 'nfl') for (const x of [injH, injA]) x.adjNoQb = less(x, /^QB$/i);
+  if (g.league === 'nfl') for (const x of [injH, injA]) { x.adjNoQb = less(x, /^QB$/i); x.adjQb = less(x, /^(?!QB$)/i); } // (the quarterback alone moves a total)
   if (g.league === 'nhl') for (const x of [injH, injA]) x.adjNoG = less(x, /^G$/i);
   const res = projectGame({
     league: g.league, neutral: g.neutral, ratings: { home: rh, away: ra },
@@ -1621,7 +1643,7 @@ function computeGame(g) {
     eff: g.league === 'nba' ? effFor(raw.eff, g) : null,
     xgr: g.league === 'nhl' && raw.xgRatings ? { home: raw.xgRatings.teams.get(g.home.id) || null, away: raw.xgRatings.teams.get(g.away.id) || null, lg: raw.xgRatings.lg } : null,
     recent, injuries: { home: injH, away: injA }, weather: g.wx, outdoor: g.outdoor,
-    wind: g.league === 'nfl' && raw.wind ? (raw.wind.get(g.id) ?? null) : null,
+    wind: L.kind === 'football' && raw.wind ? (raw.wind.get(g.id) ?? null) : null,
     market: g.market, dk: g.dk, labels: { home: g.home.abbr, away: g.away.abbr },
     pace: g.league === 'ncaab' ? paceFor(raw.pace, g) : null,
     overlay, date: g.date, hoursToStart: (Date.parse(g.date) - Date.now()) / 3600e3,
@@ -1650,7 +1672,7 @@ function computeGame(g) {
 }
 // 6.0: what each injury costs his team in our number, as that sport's model weighs it. The NBA's come
 // from its lineups, an NFL quarterback's from his backup.
-const INJ_SCALE = { nfl: 7.281 * 0.1056, ncaab: 6.611 * 0.1656, ncaaf: 8.93 * 0.1058, nhl: 1.444 * 1.1409, nba: 7.416 * 0.1544 };
+const INJ_SCALE = { nfl: 1, ncaab: 6.611 * 0.1656, ncaaf: 8.93 * 0.1058, nhl: 1.444 * 1.1409, nba: 7.416 * 0.1544 };
 function injuryCost(g, side, inj, O) {
   const k = INJ_SCALE[g.league] || 1, r2 = x => Math.round(x * 100) / 100;
   let flagged = inj.flagged.map(f => ({ ...f, pts: f.pts * k }));
@@ -1663,7 +1685,7 @@ function injuryCost(g, side, inj, O) {
     flagged = [...N.out.filter(x => x.name).map(x => ({ name: x.name, pos: x.pos, status: x.status, pts: x.cost, note: line(x) })), ...flagged.filter(f => !inLineup.has(playerKey(f.name))).map(f => ({ ...f, pts: 0 }))];
   }
   const Q = g.league === 'nfl' && O && O.qb && O.qb[side], nq = (S.raw.nfl || {}).ovr && S.raw.nfl.ovr.nq;
-  if (Q && nq) flagged = flagged.map(f => (/^QB$/i.test(f.pos) ? { ...f, pts: Q.out && playerKey(Q.out) === playerKey(f.name) ? Math.max(0, 7.281 * 0.2418 * (nq.q(Q.out) - Q.q)) : 0 } : f));
+  if (Q && nq) flagged = flagged.map(f => (/^QB$/i.test(f.pos) ? { ...f, pts: Q.out && playerKey(Q.out) === playerKey(f.name) ? Math.max(0, 7.202 * 0.25732 * (nq.q(Q.out) - Q.q)) : 0 } : f));
   flagged = flagged.map(f => ({ ...f, pts: r2(f.pts) })).sort((a, b) => b.pts - a.pts);
   return { adj: -r2(flagged.reduce((t, f) => t + f.pts, 0)), flagged };
 }
@@ -1848,7 +1870,7 @@ function whyText(g, b) {
     if (w.moved) out.push(`DraftKings has moved ${fmtNum(w.moved)} toward us since it opened.`);
     else if (w.early) out.push('Early lines are when a gap like this has been worth the most.');
   } else if (w.kind === 'wind') {
-    out.push(`Wind: about ${w.mph} mph is forecast at kickoff. Games that windy stayed under ${w.rec[0]} of ${w.rec[0] + w.rec[1]} times (${recP(w.rec)}%).`);
+    out.push(`About ${w.mph} mph of wind is forecast at kickoff. Games that windy stayed under ${w.rec[0].toLocaleString()} of ${(w.rec[0] + w.rec[1]).toLocaleString()} times (${recP(w.rec)}%).`);
   } else if (w.kind === 'puck' || w.kind === 'goals') {
     out.push("Mostly DraftKings' own price: nothing we tested beat it here.");
   }
@@ -2119,7 +2141,7 @@ function lockedReason(t) {
   t = String(t || '');
   const win = t.match(/^Our number gives \S+ a (\d+)% chance(?:; DraftKings' price says (\d+)%)?/);
   if (win) return `Our number said ${win[1]}${win[2] ? `, DraftKings ${win[2]}` : ''}`;
-  const wd = t.match(/^Wind: about (\d+) mph/);
+  const wd = t.match(/^(?:Wind: about|About) (\d+) mph/);
   if (wd) return `Wind: ${wd[1]} mph at kickoff`;
   const tot = t.match(/^Our total is [\d.]+; DraftKings' is [\d.]+\. That's ([\d.]+) (points|goals) (over|under)/);
   if (tot) return `Our total was ${tot[1]} ${tot[2] === 'goals' ? 'goals' : 'pts'} ${tot[3]} the line`;
@@ -3230,9 +3252,10 @@ function scoreCards(g) {
     const t = b.side === 'home' ? g.home : g.away, saved = k === 'spread' ? m.sp : k === 'total' ? m.tot : null, old = saved && saved.locked && isPick(saved) ? saved : null;
     const name = k === 'win' ? tName(t) : b.label, mean = k === 'spread' ? spreadWords(g, t, b.line) : k === 'total' ? `${b.side === 'over' ? `${Math.floor(b.line) + 1} or more` : `${Math.ceil(b.line) - 1} or fewer`} ${uWord(g, 2)} combined.` : '';
     const tag = isPick(b) || old ? '<span class="sc-t on">Our pick</span>' : b.conf <= 52 ? '<span class="sc-t">Coin flip</span>' : k === 'win' && b.conf < 60 ? '<span class="sc-t">Lean</span>' : k === 'win' && b.why && b.why.heavy ? '<span class="sc-t">Pays too little</span>' : k === 'win' ? '' : '<span class="sc-t">Slight lean</span>';
+    const why = k === 'win' || !(isPick(b) || old) ? '' : whyText(g, isPick(b) ? b : old); // 6.1: a spread or total pick says why, on its card
     return `<div class="score-c${isPick(b) || old ? ' is-play' : ''}"><div class="sc-k">${T0[k]}${tag}</div>
       <div class="sc-m">${dial(b.conf, tierKey(b), 66)}<div class="sc-x"><div class="sc-l">${esc(name)}${b.price != null ? `<span class="pr">${esc(fmtPrice(b.price))}</span>` : ''}</div>
-      <p class="sc-d">${mean ? `${esc(mean)} ` : ''}${b.price != null ? `${esc(payLine(b))}.` : 'No price yet.'}</p></div></div>${old ? nowVerdict(g, old) : ''}</div>`;
+      <p class="sc-d">${mean ? `${esc(mean)} ` : ''}${b.price != null ? `${esc(payLine(b))}.` : 'No price yet.'}</p></div></div>${why ? `<p class="sc-w"><b>Why</b> ${esc(why)}</p>` : ''}${old ? nowVerdict(g, old) : ''}</div>`;
   };
   const S3 = m.scores;
   return `<section class="scores" aria-label="Our confidence"><div class="sc-head"><h2>Our confidence</h2><p>Out of 100: how often we’d expect each pick to be right. It moves with the news until the game starts.</p></div>
@@ -3579,7 +3602,7 @@ function howPicks() {
     <h4 class="how-h">Big games always get a pick</h4>
     <p>Every NFL game, every bowl and playoff game, every game on national TV, and college games with ranked teams get a pick on who wins, even when it’s close. Other games are picks when we’re at 60 or more.</p>
     <h4 class="how-h">Spreads and totals</h4>
-    <p>These are set so each side wins about half the time, so most scores sit near 50. We call one a pick at 55 or more. That has worked best early, in college basketball: against DraftKings’ first lines, spreads scored 55+ won ${won(cb.spread)} and totals ${won(cb.total)}. NBA totals won ${won(nb)}. By game time the line has caught up, so the scores fade toward 50. In the NFL, only wind has beaten the total.</p>
+    <p>These are set so each side wins about half the time, so most scores sit near 50. We call one a pick at 55 or more. That has worked best early, in college basketball: against DraftKings’ first lines, spreads scored 55+ won ${won(cb.spread)} and totals ${won(cb.total)}. NBA totals won ${won(nb)}. By game time the line has caught up, so the scores fade toward 50. In football, only wind has beaten the total: with 12 mph or more at kickoff, college games stayed under ${won([729, 1316])}.</p>
     <h4 class="how-h">Being right isn’t the same as making money</h4>
     <p>Favorites win more often, but they pay less. At −250, ${fmtUsd(u)} wins only ${fmtUsd(payUsd(u, -250))}, so it has to be right 71% of the time just to break even. In our tests, betting the same amount on every winner we picked lost about 2 to 6 cents per dollar, close to DraftKings’ cut. Combos multiply that cut. So use the number to know who should win, and look at the price before you bet.</p>
     <h4 class="how-h">When a pick counts</h4>

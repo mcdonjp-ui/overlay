@@ -12,10 +12,11 @@
 //     per 60 minutes for forwards, 0.6 for defensemen), plus a little for heavy-minute defensemen;
 //     a goalie, his save rate over a backup's (.895) on 28 shots a game. An elite winger is about
 //     0.25 goals; a starting goalie at .915 about 0.55.
-//   NFL: a position value for a full-time starter (quarterback 4.5 points, edge rusher or
-//     cornerback 0.5, guard 0.3...) times his share of the team's snaps this season (so games he
-//     has already missed count against it). A quarterback counts only if he is the team's main one
-//     or played in its latest game.
+//   NFL (6.1): 1.07 points for a full-time starter at any position but quarterback, times his share of
+//     the team's snaps this season (so games he has already missed count against it; under 15% counts
+//     for nothing). Fitted on who sat out of 3,600 games since 2013 (nflverse snap counts,
+//     research/bt_nfl_41.mjs): splitting it by position only made it worse. The quarterback is rated on
+//     his own (ratings.js solveNflQb); his 4.5 here is for the comparison sources and totals.
 //   College football: the team's season leaders (passing 6 points, rushing 1, receiving 0.9) by
 //     their production, and a small position value for anyone else.
 
@@ -99,10 +100,8 @@ export function hockeyValue(s) {
   const ppg = s.pts / s.gp, rep = (s.d ? 0.6 : 1.2) * s.toi / 60;
   return 0.28 * Math.max(0, ppg - rep) + (s.d ? 0.012 * Math.max(0, s.toi - 17) : 0);
 }
-export const NFL_POS = { QB: 4.5, RB: 0.35, FB: 0.1, WR: 0.6, TE: 0.45, T: 0.45, OT: 0.45, G: 0.3, OG: 0.3, C: 0.35, OL: 0.35,
-  DE: 0.5, EDGE: 0.5, OLB: 0.4, DT: 0.35, NT: 0.3, DL: 0.4, LB: 0.35, ILB: 0.35, MLB: 0.35, CB: 0.5, S: 0.3, FS: 0.3, SS: 0.3, DB: 0.35,
-  K: 0.35, PK: 0.35, P: 0.1, LS: 0.05 };
-export const nflValue = (pos, share) => (NFL_POS[String(pos || '').toUpperCase()] ?? 0.2) * Math.max(0, Math.min(1, share || 0));
+export const NFL_POS = { QB: 4.5, K: 0.35, PK: 0.35, P: 0.1, LS: 0.05 }, NFL_STARTER = 1.07;
+export const nflValue = (pos, share) => { const s = Math.max(0, Math.min(1, share || 0)), v = NFL_POS[String(pos || '').toUpperCase()]; return v != null ? v * s : s >= 0.15 ? NFL_STARTER * s : 0; };
 // College football: a season leader by what he does (cat: passing / rushing / receiving), anyone
 // else a small amount by position.
 export const CFB_LEAD = { passingLeader: 6, rushingLeader: 1, receivingLeader: 0.9 };

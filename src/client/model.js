@@ -3,7 +3,7 @@ import { missChance } from './injuries.js';
 // pick and confidence. Nothing here is random and nothing reads the clock.
 
 // Each sport's model has its own version (see src/client/models/). This is the shared core's.
-export const MODEL_VERSION = '6.0';
+export const MODEL_VERSION = '6.1';
 
 // hfa: home edge (points / goals). sigM / sigT: spread of game margins / totals around the
 // projection. k: games of regression toward the prior. keep: share of last season's
@@ -542,8 +542,9 @@ export function scorePicks(S, input, P) {
     out.spread = makePick(S, labels, { market: 'spread', side: home ? 'home' : 'away', line, price: home ? X.spread.homePrice : X.spread.awayPrice, p, pFair: home ? f : 1 - f,
       play: !hockey && Math.round(100 * p) >= PLAY.line, why: { ...why, our: r1(home ? P.margin : -P.margin), line } });
   }
-  if (X.total && Number.isFinite(P.total)) {
-    const T = X.total.line, f = noVig(X.total.overPrice, X.total.underPrice), open = dk.total ? dk.total.open : null, gap = P.total - T;
+  const mine = Number.isFinite(P.total); // our own total; a wind pick doesn't need one (6.1)
+  if (X.total && (mine || (!hockey && Number.isFinite(input.wind)))) {
+    const T = X.total.line, f = noVig(X.total.overPrice, X.total.underPrice), open = dk.total ? dk.total.open : null, gap = mine ? P.total - T : 0;
     let po, why;
     if (hockey) {
       const q = P.dist ? distProbs(P.dist, c => (c.t > T ? 1 : c.t < T ? -1 : 0)) : null;
@@ -551,12 +552,13 @@ export function scorePicks(S, input, P) {
     } else {
       const fresh = freshness(input.hoursToStart, T, open), moved = Number.isFinite(open) ? Math.sign(gap) * (T - open) : 0;
       const r = S.totalZ ? S.totalZ({ gap, fresh, moved, input }) : 0, z = typeof r === 'number' ? r : r.z;
+      if (!mine && !(r && r.kind === 'wind')) return out;
       po = sigm(z || (gap >= 0 ? 1e-6 : -1e-6));
       why = r && r.kind === 'wind' ? { kind: 'wind', mph: r.mph, rec: r.rec, gap: r1(Math.abs(gap)) } : { kind: 'total', gap: r1(Math.abs(gap)), early: fresh > 0.5, moved: moved >= 0.5 ? r1(moved) : null };
     }
     const over = po >= 0.5, p = over ? po : 1 - po;
     out.total = makePick(S, labels, { market: 'total', side: over ? 'over' : 'under', line: T, price: over ? X.total.overPrice : X.total.underPrice, p, pFair: over ? f : 1 - f,
-      play: !hockey && Math.round(100 * p) >= PLAY.line, why: { ...why, our: r1(P.total), line: T } });
+      play: !hockey && Math.round(100 * p) >= PLAY.line, why: { ...why, our: mine ? r1(P.total) : null, line: T } });
   }
   return out;
 }

@@ -414,16 +414,19 @@ export function solveNbaPlayers(games, logs, { prior, last, now } = {}) {
 }
 
 // ---------------------------------------------------------------- NFL
-// Each quarterback's passing (adjusted net yards an attempt, about 0.09 points a yard, against the
-// league's), recent games counting more (half after 22), pulled toward a backup's by 220 dropbacks.
-// q is points a game over an average starter. Teams are rated on margins with both quarterbacks
+// Each quarterback's points a play over the league: his passing (adjusted net yards an attempt, about
+// 0.09 points a yard) and, since 6.1, his running (carries, yards, touchdowns, fumbles lost, worth what
+// nflverse's play-by-play value says), recent games counting more (half after 22), pulled toward a
+// backup's by 250 plays. q is points a game over an average starter. Teams are rated on margins with both quarterbacks
 // taken out, recent weeks counting more (half after 12), from 65% of last season worth eight games.
-export const NFL_QB = { K: 220, half: 22, rep: -0.09, scale: 20, base: 5.6, per: 0.09, lgDrop: 0.985, lgN: 4000 };
+export const NFL_QB = { K: 250, half: 22, rep: -0.09, scale: 20, base: 5.6, per: 0.09, run: [-0.387, 0.097, 1.67, -3.853], lgDrop: 0.985, lgN: 77000 };
 export const NFL_TEAM = { k: 8, half: 12, hfa: 1.7, iters: 60 };
 export const qbDropbacks = x => (x.att || 0) + (x.sk || 0);
-const qbPoints = (x, o) => o.per * ((x.yds || 0) + 20 * (x.td || 0) - 45 * (x.int || 0) - Math.abs(x.skYds || 0) - o.base * qbDropbacks(x));
-// games: [{wk, h, a, hs, as, neutral}] (team keys); logs: [{wk, team, name, att, yds, td, int, sk, skYds}],
-// a quarterback's line in one game; prior: {name key: [points over the league, dropbacks]}; key(name).
+const qbPlays = x => qbDropbacks(x) + (x.car || 0);
+const qbPoints = (x, o) => o.per * ((x.yds || 0) + 20 * (x.td || 0) - 45 * (x.int || 0) - Math.abs(x.skYds || 0) - o.base * qbDropbacks(x))
+  + o.run[0] * (x.car || 0) + o.run[1] * (x.ryd || 0) + o.run[2] * (x.rtd || 0) + o.run[3] * (x.fl || 0);
+// games: [{wk, h, a, hs, as, neutral}] (team keys); logs: [{wk, team, name, att, yds, td, int, sk, skYds,
+// car, ryd, rtd, fl}], a quarterback's line in one game; prior: {name key: [points over the league, plays]}; key(name).
 // Returns {r: Map team -> rating without its quarterback, q(name), starts: Map team -> [{wk, name}]}.
 export function solveNflQb(games, logs, { prior = {}, teamPrior, lg0 = 0, key = s => s, ...opt } = {}) {
   const o = { ...NFL_QB, ...opt }, T = { ...NFL_TEAM, ...opt }, hist = new Map(), byWk = new Map(), starts = new Map();
@@ -442,7 +445,7 @@ export function solveNflQb(games, logs, { prior = {}, teamPrior, lg0 = 0, key = 
     for (const [t, x] of st) { if (!starts.has(t)) starts.set(t, []); starts.get(t).push({ wk, name: x.name, db: qbDropbacks(x) }); }
     for (const g of games) if (g.wk === wk) { const h = st.get(g.h), a = st.get(g.a); adj.set(g, h && a ? o.scale * (val(h.name) - val(a.name)) : 0); }
     const lg = lgE / lgD;
-    for (const x of rows) { const d = qbDropbacks(x); if (!(d > 0)) continue; const e = qbPoints(x, o), k = key(x.name); if (!hist.has(k)) hist.set(k, []); hist.get(k).push([e - lg * d, d]); lgE += e; lgD += d; }
+    for (const x of rows) { const d = qbPlays(x); if (!(d > 0)) continue; const e = qbPoints(x, o), k = key(x.name); if (!hist.has(k)) hist.set(k, []); hist.get(k).push([e - lg * d, d]); lgE += e; lgD += d; }
     lgE *= o.lgDrop; lgD *= o.lgDrop;
   }
   const last = Math.max(0, ...games.map(g => g.wk)), L = new Map(), add = (t, x) => { if (!L.has(t)) L.set(t, []); L.get(t).push(x); };
