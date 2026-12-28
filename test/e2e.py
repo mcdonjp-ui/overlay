@@ -89,8 +89,11 @@ with sync_playwright() as p:
     pg.wait_for_timeout(1200)
     plays = pg.locator('.play').count()
     notes.append(f'top plays shown: {plays}')
-    tiers = pg.eval_on_selector_all('.play .tier', 'els => els.map(e => e.textContent)')
-    notes.append(f'tiers: {tiers}')
+    # 6.0: one score a pick, no stars
+    scores = pg.eval_on_selector_all('.play .dial', 'els => els.map(e => Number(e.textContent.trim()))')
+    notes.append(f'scores: {scores}')
+    if not scores or any(not (50 <= x <= 99) for x in scores): problems.append(f'[desktop] odd scores on Top picks: {scores}')
+    if '★' in pg.locator('main').inner_text(): problems.append('[desktop] stars are still on Top picks')
     assert pg.locator('.hero-play').count() == 1, 'best-bet card should show'
     notes.append('hero pick: ' + pg.locator('.hero-play .hp-pick').inner_text().replace('\n', ' '))
     try:
@@ -98,12 +101,19 @@ with sync_playwright() as p:
         notes.append('hero breakdown headline: ' + pg.locator('.hero-play .hp-why h3').inner_text())
     except Exception:
         problems.append('[desktop] hero breakdown never arrived')
-    # 5.1: Top picks: today's picks, sides and totals, ★★★ first; no Big games board or calls
+    # 6.0: Top picks: big games, then winners scored 60+, then spreads and totals at 55+, then big games
+    # that pay too little; the highest score first in each
     if 'Top picks' not in pg.locator('h1.sec-title').first.inner_text(): problems.append('[desktop] the first page is not Top picks')
-    grp = pg.eval_on_selector_all('.grp-title .tier', 'els => els.map(e => e.textContent.length)')
-    notes.append(f'Top picks star groups: {grp}; totals picks listed: {pg.locator(".play .pk-l:has-text(\"Over \"), .play .pk-l:has-text(\"Under \")").count()}')
-    if grp != sorted(grp, reverse=True): problems.append(f'[desktop] Top picks groups are not ★★★ first: {grp}')
-    if pg.locator('.sec:has(h2.sec-title:text-is("Big games"))').count() or pg.locator('.tier-call').count(): problems.append('[desktop] big games or calls are still on the page')
+    groups = pg.evaluate("() => [...document.querySelectorAll('.grp')].map(g => [g.querySelector('.grp-title span').textContent, [...g.querySelectorAll('.play')].map(p => [p.querySelector('.pk-l').textContent, Number(p.querySelector('.dial').textContent.trim())])])")
+    notes.append(f'Top picks groups: {groups}')
+    order = ['Big games', 'Best of the rest', 'Spreads and totals', 'Big games that pay too little']
+    if [g[0] for g in groups] != [x for x in order if x in [g[0] for g in groups]] or not groups: problems.append(f'[desktop] Top picks groups: {[g[0] for g in groups]}')
+    for name, rows in groups:
+        sc = [x[1] for x in rows]
+        if sc != sorted(sc, reverse=True): problems.append(f'[desktop] {name} is not highest score first: {sc}')
+        if name == 'Best of the rest' and min(sc) < 60: problems.append(f'[desktop] a winner under 60 in {name}: {sc}')
+        if name == 'Spreads and totals' and (min(sc) < 55 or any('to win' in x[0] for x in rows)): problems.append(f'[desktop] {name}: {rows}')
+    if pg.locator('.tier-call').count(): problems.append('[desktop] big-game calls are still on the page')
     shot(pg, '02-top-dark.png')
     shot(pg, '02b-top-dark-full.png', full=True)
 
@@ -117,20 +127,21 @@ with sync_playwright() as p:
         extra = pg.locator('.game .pk-x').count()
         notes.append(f'{lg}: {cnt} game cards, {picks} with a pick ({extra} with a second pick), {nodata} without a model')
         if pg.locator('.game .tier-call').count(): problems.append(f'[desktop] {lg}: a big-game call is still shown')
-        # 5.1.1: every NFL game is a major game, so every priced one has a pick
-        if lg == 'NFL' and pg.locator('.game .tier-none:text-is("No pick")').count(): problems.append('[desktop] NFL: a priced game shows no pick')
+        # 6.0: every game with our ratings names a winner and its score
+        pre = pg.evaluate("() => [...document.querySelectorAll('.game')].filter(e => e.querySelector('.tm .wp')).map(e => [((e.querySelector('.pk-l') || {}).textContent || ''), ((e.querySelector('.dial') || {}).textContent || '').trim()])")
+        if any('to win' not in x[0] or not x[1].isdigit() for x in pre): problems.append(f'[desktop] {lg}: a game without a winner and a score: {pre}')
         if lg in ('NCAAF', 'NCAAB') and nodata:
             problems.append(f'[desktop] {lg}: {nodata} unmodeled games — power ratings not flowing')
         banner = pg.locator('.banner, .notice').all_inner_texts()
         if any('unavailable' in b for b in banner):
             problems.append(f'[desktop] {lg} shows an unavailable banner: {banner}')
         shot(pg, f'03-{lg.lower()}.png', full=True)
-    # 5.1.4: college basketball's two tabs, Top plays (picks, ★★★ first) and Top 25 (ranked teams)
+    # 5.1.4: college basketball's two tabs, Top plays (highest score first) and Top 25 (ranked teams)
     pg.click('.tab:has-text("NCAAB")')
     pg.click('[data-act=filter][data-league=ncaab][data-f=plays]'); pg.wait_for_timeout(200)
     plays = pg.locator('.game').count()
-    grp = pg.eval_on_selector_all('.grp-title .tier', 'els => els.map(e => e.textContent.length)')
-    if grp != sorted(grp, reverse=True): problems.append(f'[desktop] NCAAB Top plays groups are not ★★★ first: {grp}')
+    grp = pg.eval_on_selector_all('.grp-title > span:first-child', 'els => els.map(e => e.textContent)')
+    if [int(x[:2]) for x in grp] != sorted([int(x[:2]) for x in grp], reverse=True) or not grp: problems.append(f'[desktop] NCAAB Top plays groups are not highest first: {grp}')
     if pg.locator('.game .tier-none').count(): problems.append('[desktop] NCAAB Top plays lists a game without a pick')
     pg.click('[data-act=filter][data-league=ncaab][data-f=top25]'); pg.wait_for_timeout(200)
     ranked = pg.locator('.game').count()
@@ -145,8 +156,12 @@ with sync_playwright() as p:
     pg.click('.tab:has-text("NFL")')
     pg.click('.game:has-text("KC")')
     pg.wait_for_selector('.sheet .call')
-    for need in ('.sheet .call-head', '.sheet .call-why li', '.sheet .cl-row', '.sheet .pick-card'):
+    for need in ('.sheet .call-head', '.sheet .call-why li', '.sheet .cl-row', '.sheet .scores'):
         if not pg.locator(need).count(): problems.append(f'[desktop] game page lacks {need}')
+    # James's ask: a score for who wins, the spread and the total at the top, above the call
+    top3 = pg.evaluate("() => { const s = document.querySelector('.sheet .scores'), c = document.querySelector('.sheet .call'); return { above: s.getBoundingClientRect().top < c.getBoundingClientRect().top, cards: [...s.querySelectorAll('.score-c')].map(x => x.innerText.replace(/\\n/g, ' ')) }; }")
+    notes.append(f'KC scores: {top3}')
+    if not top3['above'] or len(top3['cards']) != 3 or not top3['cards'][0].startswith('Who wins') or not top3['cards'][1].startswith('The spread') or not top3['cards'][2].startswith('The total'): problems.append(f'[desktop] the three scores: {top3}')
     open_fold(pg, 'claude')
     pg.wait_for_selector('.brk-head, .brk p', timeout=15000)
     pg.wait_for_timeout(500)

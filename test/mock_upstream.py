@@ -278,7 +278,72 @@ def scoreboard(lg, date_str):
         evs = [event_json(g) for g in GAMES if g['lg'] == lg]
         return {'leagues': [{'name': lg}], 'season': {'year': TODAY.year if TODAY.month >= 6 else TODAY.year - 1, 'type': 2}, 'week': {'number': NFL_WEEK}, 'events': evs}
     evs = [event_json(g) for g in GAMES if g['lg'] == lg and g['when'].strftime('%Y%m%d') == date_str]
+    if lg == 'nba' and date_str:
+        evs += [event_json(g) for g in nba_day(datetime.strptime(date_str, '%Y%m%d').date())]
     return {'leagues': [{'name': lg}], 'events': evs}
+
+
+# 6.0: an NBA season so far (final scores), and Sleeper's player lines for the same games. A team's
+# players add up to half its strength; the best one (Coby White in Chicago, who's out tonight) is well
+# above the rest.
+NBA_START = max(datetime(TODAY.year if TODAY.month >= 10 else TODAY.year - 1, 10, 21).date(), TODAY - timedelta(days=60))
+SLP_NBA = {'NY': 'NYK', 'GS': 'GSW'}
+NBA_MIN = [34, 32, 30, 28, 26, 24, 22, 22, 22]
+
+
+def nba_day(day):
+    n = (day - NBA_START).days
+    if n < 0 or n % 2 or day >= TODAY:
+        return []
+    rnd = random.Random(day.toordinal())
+    order = sorted(NBA)
+    rnd.shuffle(order)
+    out = []
+    for i in range(0, len(order), 2):
+        a, h = order[i], order[i + 1]
+        m = NBA[h]['s'] - NBA[a]['s'] + 2.2 + rnd.gauss(0, 9)
+        hs, as_ = round(114 + m / 2), round(114 - m / 2)
+        if hs == as_:
+            hs += 1
+        out.append(dict(id=str(403000000 + day.toordinal() % 100000 * 10 + i // 2), lg='nba', away=a, home=h, when=datetime.combine(day, time(19, 0), CT), state='post', venue='', city='X, Y', indoor=True,
+                        neutral=False, bc='', score=(as_, hs), detail='Final', offset=0.0, tot_off=0.0, wx=None, swap=False, odds_name={}))
+    return out
+
+
+def sleeper_nba_week(wk):
+    mon = NBA_START - timedelta(days=NBA_START.weekday()) + timedelta(days=7 * (wk - 1))
+    named = {(team, 0): f'nba{i}' for i, (nm, team, *_) in enumerate(SLEEPER['nba'])}
+    rows = []
+    for d in range(7):
+        for g in nba_day(mon + timedelta(days=d)):
+            for side, opp in ((g['away'], g['home']), (g['home'], g['away'])):
+                code, rate = SLP_NBA.get(side, side), 0.36 + NBA[side]['s'] / 144
+                for i, mins in enumerate(NBA_MIN):
+                    r = rate + (0.24 if i == 0 else -0.24 * 34 / (240 - 34))  # the best player carries more
+                    rows.append({'player_id': named.get((code, i), f'{code}{i}'), 'team': code, 'opponent': SLP_NBA.get(opp, opp), 'date': g['when'].strftime('%Y-%m-%d'), 'game_id': g['id'],
+                                 'stats': {'sp': mins * 60, 'pts': round(r * mins, 2)}, 'player': {'first_name': code, 'last_name': f'Player {i}', 'position': 'G', 'team': code}})
+                rows.append({'player_id': code, 'team': code, 'date': g['when'].strftime('%Y-%m-%d'), 'stats': {'sp': 14400, 'pts': 114}, 'player': {'first_name': code, 'last_name': 'Team', 'position': 'TEAM', 'team': code}})
+    return rows
+
+
+def sleeper_qb_week(wk):
+    """Each NFL team's quarterback in a finished week: its listed passer, by team strength. Kirk Cousins
+    started weeks 5 and 6 for Atlanta, so he's next now that Michael Penix Jr. is out."""
+    if wk >= NFL_WEEK:
+        return []
+    rows = []
+    for t in NFL.values():
+        nm = next(l[1] for l in t['leaders'] if l[0] == 'passingLeader')
+        if t['abbr'] == 'ATL' and wk in (5, 6):
+            nm = 'Kirk Cousins'
+        first, last = nm.split(' ', 1)
+        cous = nm == 'Kirk Cousins'
+        rows.append({'player_id': 'q' + t['abbr'], 'team': NFL_SLP.get(t['abbr'], t['abbr']), 'week': wk, 'stats': {'pass_att': 34, 'pass_yd': 170 if cous else round(225 + 12 * t['s']), 'pass_td': 0 if cous else 2, 'pass_int': 2 if cous else 1, 'pass_sack': 2, 'pass_sack_yds': 13},
+                     'player': {'first_name': first, 'last_name': last, 'position': 'QB', 'team': t['abbr']}})
+    return rows
+
+
+NFL_SLP = {'WSH': 'WAS'}
 
 
 def nfl_week(week, seasontype):
@@ -824,9 +889,17 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r'^/sport/(basketball/ncaab|football/ncaaf)/injuries$', p)
         if m:
             return send_text(self, covers_html('ncaab' if 'ncaab' in m.group(1) else 'ncaaf'), 'text/html; charset=utf-8')
-        m = re.match(r'^/stats/(nba|nhl|nfl)/20\d\d$', p)  # 5.3: Sleeper
+        m = re.match(r'^/stats/(nba|nhl|nfl)/(20\d\d)$', p)  # 5.3: Sleeper
         if m:
-            return self.send(sleeper_stats(m.group(1)))
+            rows = sleeper_stats(m.group(1))
+            if m.group(1) == 'nba' and int(m.group(2)) < SEASON_END - 1:  # last season's file has seconds played and no minutes
+                rows = [{**r, 'stats': {**{k: v for k, v in r['stats'].items() if k != 'min'}, 'sp': r['stats'].get('min', 0) * 60}} for r in rows]
+            return self.send(rows)
+        m = re.match(r'^/stats/(nba|nhl|nfl)/(20\d\d)/(\d+)$', p)  # 6.0: a week of game logs
+        if m:
+            wk = int(m.group(3))
+            CALLS.setdefault('weeks', []).append(f'{m.group(1)} {m.group(2)} {wk}')
+            return self.send(sleeper_nba_week(wk) if m.group(1) == 'nba' else sleeper_qb_week(wk) if m.group(1) == 'nfl' else [])
         if re.match(r'^/snap_counts/snap_counts_20\d\d\.csv$', p):
             return send_text(self, snaps_csv(), 'text/csv')
         if p == '/api/torvik/ratings/archive':  # cbbdata: a stand-in for its Parquet file

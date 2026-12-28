@@ -1,6 +1,7 @@
-# 4.2: the game page opens with one card (who should win and why, and DraftKings' line in plain
-# words and dollars), then the pick with "Bet it now?", then folded sections that stay open once
-# you open them. Checks a game in every sport on a computer and a phone, and the unit setting.
+# 6.0: the game page opens with our confidence in who wins, the spread and the total (three scores, one
+# scale), then who should win and why, and DraftKings' line in plain words and dollars, then folded
+# sections that stay open once you open them. Checks a game in every sport on a computer and a phone,
+# how the winner's number is put together, and the unit setting.
 import json, re, sys
 from playwright.sync_api import sync_playwright
 BASE = 'http://127.0.0.1:8787'
@@ -29,20 +30,38 @@ def check_game(pg, label, tab, abbr):
     head = pg.locator('.sheet .call-head').inner_text()
     why = pg.locator('.sheet .call-why li').all_inner_texts()
     lines = pg.locator('.sheet .cl-row').all_inner_texts()
-    pick = ' | '.join(pg.locator('.sheet .pick-card').all_inner_texts())
+    cards = pg.locator('.sheet .scores .score-c').all_inner_texts()
+    nums = pg.locator('.sheet .scores .dial').evaluate_all('els => els.map(e => Number(e.textContent.trim()))')
+    box = pg.locator('.sheet .scores .score-c').evaluate_all('els => els.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width)]; })')
     folds = pg.locator('.sheet .fold').evaluate_all('els => els.map(e => [e.dataset.fold, e.open])')
-    if label == 'desktop': notes.append({tab: {'head': head, 'why': why, 'lines': len(lines), 'pick': pick[:160].replace('\n', ' | '), 'folds': folds}})
+    if label == 'desktop': notes.append({tab: {'head': head, 'why': why, 'lines': len(lines), 'scores': [c.replace('\n', ' | ')[:140] for c in cards], 'folds': folds}})
     if not re.search(r'should win|coin flip', head): problems.append(f'{label} {tab}: odd headline {head!r}')
     if len(why) < 2: problems.append(f'{label} {tab}: only {len(why)} reasons')
     if len(lines) < 4: problems.append(f'{label} {tab}: only {len(lines)} line rows')
     if not any('Bet $' in l and ', win $' in l for l in lines): problems.append(f'{label} {tab}: lines show no dollars')
-    # 5.1: a side pick and a total pick each get a card; no big-game calls
-    if not re.search(r'Our (side |total )?pick', pick): problems.append(f'{label} {tab}: no pick card')
-    if pg.locator('.sheet .pick-card.call').count(): problems.append(f'{label} {tab}: a big-game call card is still shown')
-    if pg.locator('.sheet .pick-card').count() == 2 and not ('Our side pick' in pick and 'Our total pick' in pick): problems.append(f'{label} {tab}: two cards without side / total titles')
-    if pg.locator('.sheet .pick-card:not(.none)').count():
-        if not re.search(r'\$\d+(\.\d\d)? bet', pick): problems.append(f'{label} {tab}: pick shows no stake: {pick[:120]!r}')
-        if 'to hit' not in pick: problems.append(f'{label} {tab}: pick shows no chance to hit')
+    want = ['Who wins', 'The puck line' if tab == 'NHL' else 'The spread', 'The total']
+    if len(cards) != 3 or any(not c.startswith(w) for c, w in zip(cards, want)): problems.append(f'{label} {tab}: the three scores: {cards}')
+    if len(nums) != 3 or any(not (50 <= n <= 99) for n in nums): problems.append(f'{label} {tab}: scores {nums}')
+    if any('Bet $' not in c and 'No price yet' not in c for c in cards): problems.append(f'{label} {tab}: a score without what it pays: {cards}')
+    # one row on a computer, stacked on a phone
+    if label == 'desktop' and (len({b[1] for b in box}) != 1 or len({b[2] for b in box}) != 1): problems.append(f'{label} {tab}: the score cards are not one even row: {box}')
+    if label == 'phone' and len({b[0] for b in box}) != 1: problems.append(f'{label} {tab}: the score cards do not stack: {box}')
+    # the winner's score is the win chance beside the team, and the score line says the same
+    wps = [int(x) for x in re.findall(r'(?m)^(\d+)% to win$', pg.locator('.sheet').inner_text())]  # the chips beside the teams
+    wp = max(wps) if wps else None
+    if wp is None: problems.append(f'{label} {tab}: no win chance beside the teams')
+    if wp is not None and nums and abs(wp - nums[0]) > 1: problems.append(f'{label} {tab}: the score {nums[0]} and the win chance {wp}% disagree')
+    # how the number is made: the pieces add up to ours; ours and DraftKings' line mix into the projection
+    if label == 'desktop':
+        open_fold(pg, 'how'); rows = pg.evaluate("() => [...document.querySelectorAll('.sheet .pieces tr')].map(r => [...r.children].map(c => c.innerText.split('\\n')[0].trim()))")
+        def val(t):
+            m = re.match(r'^(\S+) \+([\d.]+)$', t); return 0.0 if t == 'Even' else (float(m.group(2)) * (1 if m.group(1) == home else -1) if m else None)
+        home = pg.locator('.sheet .fold[data-fold=how] .stats .v').nth(2).inner_text().split(' ')[0]
+        vals = {k: val(v) for k, v in rows}; parts = [v for k, v in vals.items() if k not in ('Our own number', 'What we go with', 'DraftKings’ line', 'DraftKings’ price')]
+        notes.append({f'{tab} number': rows})
+        if vals.get('Our own number') is None or any(v is None for v in parts) or abs(sum(parts) - vals['Our own number']) > 0.16: problems.append(f'{tab}: the pieces do not add up: {rows}')
+        if vals.get('DraftKings’ line') is not None and abs(0.6 * vals['Our own number'] + 0.4 * vals['DraftKings’ line'] - vals['What we go with']) > 0.45: problems.append(f'{tab}: 60% ours and 40% DraftKings is not the projection: {rows}')
+        pg.locator('.sheet .fold[data-fold=how] summary').click(); pg.wait_for_timeout(150)
     text = pg.locator('.sheet').inner_text()
     for w in JARGON:
         if w in text: problems.append(f'{label} {tab}: still says {w!r}')
@@ -82,10 +101,10 @@ with sync_playwright() as p:
             # a $10 unit doubles the stakes
             pg.click('[data-act=menu]'); pg.wait_for_selector('.menu')
             pg.click('[data-act=unit][data-v="10"]'); pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
-            pg.locator('.game:has(.ab:text-is("GB"))').first.click(); pg.wait_for_selector('.sheet .pick-card')
-            stake = pg.locator('.sheet .pc-stake').inner_text() if pg.locator('.sheet .pc-stake').count() else ''
-            notes.append(f'stake at a $10 unit: {stake}')
-            if stake not in ('$5 bet', '$10 bet', '$20 bet'): problems.append(f'unit change not applied: {stake!r}')
+            pg.locator('.game:has(.ab:text-is("GB"))').first.click(); pg.wait_for_selector('.sheet .scores')
+            pays = pg.locator('.sheet .score-c').first.inner_text()
+            notes.append(f'at a $10 unit: {pays!r}')
+            if 'Bet $10, win $' not in pays: problems.append(f'unit change not applied: {pays!r}')
             if 'Bet $10, win $' not in pg.locator('.sheet .call-lines').inner_text(): problems.append('line rows ignore the $10 unit')
             pg.keyboard.press('Escape')
         ctx.close()

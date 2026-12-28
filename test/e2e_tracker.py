@@ -39,7 +39,12 @@ with sync_playwright() as p:
     if not r['d'].get('total'): problems.append('no model picks were logged on load')
     tiers = sorted({x['tr'] for x in r['d'].get('pending', [])})
     notes.append(f'logged tiers: {tiers}')
-    if any(x['tr'] == 'pass' and x['u'] != 0 for x in r['d'].get('pending', [])): problems.append('a Pass pick carries units')
+    # 6.0: winners, spreads and totals, one unit each; a winner's row is the plain id, the others carry their bet
+    pend = r['d'].get('pending', [])
+    if not set(tiers) <= {'win', 'line'} or 'win' not in tiers: problems.append(f'odd kinds of picks: {tiers}')
+    if any(x['u'] != 1 for x in pend): problems.append(f"every pick is one unit: {[(x['id'], x['u']) for x in pend if x['u'] != 1]}")
+    if any(x['tr'] == 'win' and (x['mk'] != 'ml' or x['cf'] is None or x['pr'] < -400) for x in pend): problems.append('a logged winner has no score or costs more than -400')
+    if any(x['tr'] == 'line' and (x['cf'] < 55 or x['id'].split(':')[-1] != x['mk']) for x in pend): problems.append('a logged spread or total is under 55 or has the wrong id')
 
     # seed the finished NBA game (MIA 108 @ BOS 115) with a model pick and one of my bets
     sb = api(pg, '/api/espn/scoreboard?league=nba&date=' + time.strftime('%Y%m%d'))
@@ -49,7 +54,8 @@ with sync_playwright() as p:
     seed = dict(league='nba', event=fin['id'], start=start_ms, slate=slate, home='BOS', away='MIA', homeName='Boston Celtics', awayName='Miami Heat')
     # made by the NBA model running now (the footer names it), so it lands under Current models
     nba_mv = 'nba ' + pg.evaluate("() => (document.body.innerText.match(/Models [^\\n]*NBA (\\d+\\.\\d+)/) || [])[1] || ''")
-    r1 = api(pg, '/api/track/sync', {'picks': [dict(seed, market='spread', side='home', line=-4.5, price=-110, label='BOS −4.5', conf=58, tier='solid', p=0.57, edge=0.05, asof=start_ms - 3600000, mv=nba_mv)]})
+    r1 = api(pg, '/api/track/sync', {'picks': [dict(seed, market='ml', side='home', line=None, price=-150, label='BOS to win', conf=66, tier='win', p=0.66, edge=0.06, asof=start_ms - 3600000, mv=nba_mv),
+                                               dict(seed, market='spread', side='home', line=-4.5, price=-110, label='BOS −4.5', conf=56, tier='line', p=0.56, edge=0.04, asof=start_ms - 3600000, mv=nba_mv)]})
     r2 = api(pg, '/api/track/bet', {'op': 'save', 'bet': dict(seed, market='ml', side='away', line=None, price=150, label='MIA ML', conf=30, tier='pass', units=1, asof=start_ms - 3600000)})
     notes.append(f"seeded final-game pick ({nba_mv}): {r1['d']}, my bet: {r2['s']}")
     if nba_mv == 'nba ': problems.append('could not read the NBA model version from the page')
@@ -60,7 +66,12 @@ with sync_playwright() as p:
     pg.wait_for_selector('.trk-card', timeout=10000); pg.wait_for_timeout(800)
     kp = pg.eval_on_selector_all('.kpi', 'els => els.map(e => e.innerText.replace(/\\n+/g, " | "))')
     notes.append(f'model KPIs: {kp}')
-    if '+0.91u' not in kp[0]: problems.append(f'model units should be +0.91u, got {kp[0]}')
+    if '+1.58u' not in kp[0]: problems.append(f'model units should be +1.58u, got {kp[0]}')
+    if 'Picks right' not in kp[1].title().replace('Picks Right', 'Picks right') or '100%' not in kp[1] or '2–0' not in kp[1] or 'goal: 60%' not in kp[1]: problems.append(f'the hit rate card: {kp[1]}')
+    band = pg.locator('.trk-brk:has(h3:text-is("By confidence")) tbody tr').all_inner_texts()
+    notes.append(f'by confidence: {band}')
+    if len(band) < 2 or not band[0].startswith('60s') or 'we said 66%' not in band[0] or not band[1].startswith('50s') or 'we said 56%' not in band[1]: problems.append(f'results by confidence: {band}')
+    if pg.locator('.trk-brk h3:text-is("By stars")').count(): problems.append('By stars shows for the current models')
     res = pg.eval_on_selector_all('.trk-sec .trow', 'els => els.map(e => e.innerText.replace(/\\s+/g, " ").trim())')
     notes.append(f'tracker rows: {len(res)}; first graded: {[x for x in res if "Won" in x or "Lost" in x][:2]}')
     notes.append(f"chart: {pg.locator('.ch-host svg .ch-line').count()} line, end label {pg.locator('.ch-end').text_content() if pg.locator('.ch-end').count() else None}")

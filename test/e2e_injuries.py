@@ -34,8 +34,10 @@ def fresh_packet(pg):
 # 5.3: Coby White's and Zach Hyman's numbers come from Sleeper's file (different from their ESPN lines in
 # the mock); Deandre Ayton isn't in it, so his are ESPN's. 5.4.3: no fantasy adds or drops anywhere, and
 # the NFL's injuries note doesn't mention Sleeper (the NBA's and NHL's credit it for player numbers).
+# 6.0: the cost is what his absence takes off our own number: an NBA player's from tonight's lineup (Ayton
+# isn't in Sleeper's game logs, so he has no cost), an NFL quarterback's from the gap to his backup.
 CASES = [('NFL', 'ATL', 'Michael Penix Jr.', 4.6, ''), ('NFL', 'GB', 'Romeo Doubs', 0.31, 'out 3 games'), ('NBA', 'CHI', 'Coby White', 6, '26 pts in 36 min'),
-         ('NBA', 'LAL', 'Deandre Ayton', 6, '15 pts in 30 min'), ('NHL', 'EDM', 'Zach Hyman', 0.3, '14 pts in 15 games'), ('NCAAB', 'DUKE', 'C. Foster', 6, ''),
+         ('NBA', 'LAL', 'Deandre Ayton', None, '15 pts in 30 min'), ('NHL', 'EDM', 'Zach Hyman', 0.3, '14 pts in 15 games'), ('NCAAB', 'DUKE', 'C. Foster', 6, ''),
          ('NCAAF', 'OSU', 'J. Sayin', 6.01, '')]
 with sync_playwright() as p:
     b = p.chromium.launch()
@@ -71,21 +73,26 @@ with sync_playwright() as p:
         if tab == 'NFL' and 'Sleeper' in note: problems.append(f'{tab} {abbr}: the NFL injuries note still mentions Sleeper: {note!r}')
         hit = next((t for t in items if who in t), None)
         open_fold(pg, 'how')
-        adj = pg.locator('.sheet .fold[data-fold=how] .adj').inner_text() if pg.locator('.sheet .fold[data-fold=how] .adj').count() else ''
+        pieces = pg.locator('.sheet .pieces tr').all_inner_texts()
         notes.append(f'{tab} {abbr}: {hit!r}')
         if not hit:
             problems.append(f'{tab}: {who} not in the injury panel: {items}')
         else:
             import re
             m = re.search(r'−([\d.]+) (pts|g)', hit)
-            if not m:
+            if most is None:
+                if m: problems.append(f'{tab}: {who} is not in the rotation but costs {m.group(1)}: {hit!r}')
+            elif not m:
                 problems.append(f'{tab}: {who} has no cost shown: {hit!r}')
             elif not (0 < float(m.group(1)) <= most):
                 problems.append(f'{tab}: {who} costs {m.group(1)}, expected (0, {most}]')
             if must and must not in hit:
                 problems.append(f'{tab}: {who} line lacks {must!r}: {hit!r}')
-        if 'Injuries, ' not in adj:
-            problems.append(f'{tab}: the projection shows no injury change')
+        want = {'NFL': 'Quarterbacks' if abbr == 'ATL' else 'Other injuries', 'NBA': 'Players tonight'}.get(tab, 'Missing players')
+        row_ = next((t for t in pieces if t.startswith(want)), None)
+        notes.append(f'{tab} {abbr} piece: {row_!r}')
+        if not row_: problems.append(f'{tab} {abbr}: our number has no {want!r} piece: {pieces}')
+        elif abbr == 'ATL' and 'Kirk Cousins' not in row_: problems.append(f'ATL: Michael Penix Jr. is out, so Kirk Cousins should start: {row_!r}')
         pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
     # 5.4: the players Claude's preview gets: Sleeper's healthy scorers in the NBA (Aaron Gordon, day-to-day),
     # never a player who is out (Coby White, Zach Hyman), and ESPN's season leaders when Sleeper has no one

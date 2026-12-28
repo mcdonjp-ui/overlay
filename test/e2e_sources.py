@@ -2,7 +2,7 @@
 # them for college basketball and the NFL). Checks that every source loads, that each game sheet
 # lists the sport's sources, that picks say why they were made, and that Claude gets the sources
 # and the pick as an outcome with its reason (no prices or bet lists).
-import json, os, sys, urllib.request
+import json, os, re, sys, urllib.request
 from playwright.sync_api import sync_playwright
 
 def open_fold(pg, key):
@@ -32,12 +32,14 @@ def fresh_packet(pg):
 BASE = 'http://127.0.0.1:8787'
 notes, problems = [], []
 EXPECT = {
-    'NCAAB': ['TeamRankings', 'Overlay ratings'],  # 4.8: college basketball 7.1 is Overlay 80%, TeamRankings 20%
-    'NFL': ['TeamRankings', 'Overlay ratings', 'ESPN FPI', 'nflverse EPA', 'DRatings', 'Season scoring'],
+    # 6.0: the table is what others say, for comparison; the pieces above it are what our number is made of
+    'NCAAB': ['TeamRankings', 'ESPN BPI', 'Bart Torvik', 'DRatings'],
+    'NFL': ['TeamRankings', 'ESPN FPI', 'nflverse EPA', 'DRatings', 'Season scoring'],
     'NBA': ['ESPN BPI', 'Team efficiency', 'TeamRankings', 'DRatings', 'Season scoring'],
-    'NHL': ['Overlay ratings', 'MoneyPuck xG', 'Goals for and against', 'DRatings'],  # 4.6: NHL 4.0 is Overlay 80%
-    'NCAAF': ['Overlay ratings', 'TeamRankings', 'DRatings', 'Last five games'],  # 4.9: college football 4.0 is Overlay 80%, TeamRankings 20%
+    'NHL': ['MoneyPuck xG', 'Goals for and against', 'DRatings'],
+    'NCAAF': ['TeamRankings', 'ESPN FPI', 'DRatings', 'Last five games'],
 }
+PIECES = {'NCAAB': ['Our team ratings', 'TeamRankings'], 'NFL': ['Team results', 'Quarterbacks'], 'NBA': ['Players tonight', 'Team results'], 'NHL': ['Team results'], 'NCAAF': ['Our team ratings', 'TeamRankings']}
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, timezone_id='America/Chicago', color_scheme='dark')
@@ -82,18 +84,19 @@ with sync_playwright() as p:
                 pg.wait_for_timeout(1500)  # the last-five-games source arrives with the game summary
             got = pg.locator('.sheet .src-tbl tbody td.bet').all_inner_texts()
             head = pg.locator('.sheet .fold[data-fold=how] .fold-h').all_inner_texts()
-            agree = [t for t in pg.locator('.sheet .pick-card .pc-why').all_inner_texts() if t.startswith('Why:')]
-            note = pg.locator('.sheet .src-note').inner_text() if pg.locator('.sheet .src-note').count() else ''
-            notes.append(f'{tab}: {got} | {[h for h in head if "model" in h]} | agree {agree[:1]} | {note}')
+            made = pg.locator('.sheet .pieces td.bet').evaluate_all('els => els.map(e => e.firstChild.textContent)')
+            note = ' '.join(pg.locator('.sheet .src-note').all_inner_texts())
+            notes.append(f'{tab}: {got} | {[h for h in head if "model" in h]} | made of {made} | {note}')
+            if any(x not in made for x in PIECES[tab] + ['Our own number', 'What we go with']): problems.append(f'{tab}: our number should be made of {PIECES[tab]}: {made}')
+            if not re.search(r'Tested on [\d,]+ past games since 20\d\d: this way of picking had the winner \d\d% of the time', note): problems.append(f'{tab}: no test record under the number: {note!r}')
             missing = [s for s in want if s not in got]
-            if tab == 'NCAAB' and any(x in got for x in ('ESPN BPI', 'DRatings')): problems.append(f'NCAAB 7.0 sheet still lists BPI or DRatings: {got}')
+            if any('verlay' in x for x in got): problems.append(f'{tab}: our own rating is listed with the others: {got}')
             if missing:
                 if tab == 'NCAAF' and missing == ['Last five games']:
                     notes.append('NCAAF: last five games not in yet (summary still loading)')
                 else:
                     problems.append(f'{tab} sheet is missing sources {missing}')
             if not any('model' in h for h in head): problems.append(f'{tab} sheet does not name its model')
-            if pg.locator('.sheet .pick-card:not(.none):not(.call)').count() and not agree: problems.append(f'{tab} pick does not say why it was made')
             found = True
             pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
             break
@@ -115,6 +118,8 @@ with sync_playwright() as p:
     if row.count():
         row.click(); pg.wait_for_selector('.sheet .call')
         atl = fresh_packet(pg) or {}
+        # 6.0: who's under center tonight goes along too (Cousins, with Penix out)
+        if (atl.get('quarterbacks') or {}).get('ATL') != 'Kirk Cousins': problems.append(f'the packet should name tonight\'s quarterbacks: {atl.get("quarterbacks")}')
         try:
             pg.wait_for_selector('.sheet .brk .watch > b', timeout=15000)
             watch = pg.locator('.sheet .brk .watch > b').first.inner_text()

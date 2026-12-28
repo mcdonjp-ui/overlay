@@ -1,19 +1,20 @@
-# 4.2.1–4.2.2: Settings → "How picks work" in plain words, and pick levels shown as stars
-# (★ $2.50, ★★ $5, ★★★ $10 at a $5 unit). Checks the example, the star sizes (and that they follow
-# Your unit), the table of what each sport needs with its test records, the reasons the sports
-# differ (hockey and the NBA stay at one star), the patterns, no leftover level words or jargon,
-# star chips on Top plays and the Tracker, and no sideways scrolling on a phone.
+# 6.0: Settings → "How picks work" in plain words: what the one score means, how often each sport's
+# winners came through in tests, what each sport looks at, big games, spreads and totals, what picks pay,
+# and when a pick counts. No stars or old level words anywhere but the tracker's Earlier models, no
+# jargon, the pay example follows Your unit, and nothing scrolls sideways on a phone.
 import json, re, sys
 from playwright.sync_api import sync_playwright
 BASE = 'http://127.0.0.1:8787'
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'test/out'
 notes, problems = [], []
-JARGON = ['grade', 'graded', 'Beat the close', '0.5u', '1u', '2u', 'in testing', 'pts from', 'Lean', 'Solid', 'Strong', 'LEAN', 'SOLID', 'STRONG']
-NEED = ['Example', 'Kansas State +9.5', 'a ★★★ pick on Kansas State +9.5', 'What earns ★★ and ★★★', 'Our number and the outside sources agree on the bet', 'That, plus a pattern that won in past seasons',
-        'That, plus our number is far from DraftKings’ line', 'won 54% of 850', 'won 64% of 210', 'won 57% of 58', 'won 55% of 492', 'won 57% of 483', 'won 66% of 151', 'won 62% of 143', 'won 63% of 73',
-        'Every major game gets a pick', 'every game on a national network', 'it’s our number’s side at ★', 'the sources’ side instead', 'bowl and Playoff games 3 to 7 points off', 'College basketball underdogs of +20 or more stay at ★',
-        'only in the wind', 'shooting luck', '★ only: a coin flip against the final line', 'off: lost against the final totals', 'moved toward ours',
-        'college basketball favorites less than 3 points off', 'bowl games under 3 or 7+ points off', 'hockey picks that aren’t favorites', 'favorites only', 'bowls only', 'starting goalies', 'NBA totals are off', 'Won 57% of 483']
+JARGON = ['grade', 'graded', 'Beat the close', '0.5u', '1u', '2u', 'in testing', 'pts from', 'Lean', 'Solid', 'Strong', 'LEAN', 'SOLID', 'STRONG', 'log-odds', 'calibrated', 'model', 'walk-forward', 'closing line']
+NEED = ['Every pick has one number: our confidence, out of 100', '50 is a coin flip. 70 is right 7 times in 10', 'Rockets to win, 72', 'who wins, the spread and the total',
+        'How often we’re right about who wins', 'Big games', 'Scored 60+', 'Every game', '66%', '70%', '59%', '72%', 'of 3,596', 'of 609', 'of 840',
+        'Each sport is picked its own way', 'Every player’s stats and minutes this season', 'quarterbacks', 'goalies', 'TeamRankings', '60% ours, 40% theirs',
+        'Big games always get a pick', 'Every NFL game, every bowl and playoff game, every game on national TV, and college games with ranked teams', 'Other games are picks when we’re at 60 or more',
+        'Spreads and totals', 'We call one a pick at 55 or more', '59%', 'of 506', '57%', 'of 622', 'of 147', 'only wind has beaten the total',
+        'Being right isn’t the same as making money', 'At −250, $5 wins only $2', 'right 71% of the time just to break even', 'lost about 2 to 6 cents per dollar', 'look at the price before you bet',
+        'When a pick counts', 'the last one counts', 'saved at the line where we first took it']
 
 
 def menu_block(pg):
@@ -33,7 +34,7 @@ with sync_playwright() as p:
         chips = pg.locator('.tier').all_inner_texts()
         words = [c for c in chips if re.search(r'lean|solid|strong', c, re.I)]
         if words: problems.append(f'{label}: level words on the page: {words[:3]}')
-        if not pg.locator('.play .tier.stars').count(): problems.append(f'{label}: no star chips on Top picks')
+        if pg.locator('.tier.stars').count() or '★' in pg.locator('body').inner_text(): problems.append(f'{label}: stars are still on the page')
         blk = menu_block(pg)
         t = blk.inner_text()
         if label == 'desktop': notes.append(t)
@@ -41,30 +42,23 @@ with sync_playwright() as p:
             if need not in t: problems.append(f'{label}: missing {need!r}')
         for w in JARGON:
             if re.search(r'\b' + re.escape(w) + r'\b', t): problems.append(f'{label}: still says {w!r}')
-        sizes = pg.locator('.menu .how-sizes').inner_text().replace('\n', ' ')
-        if not re.search(r'★\s*\$2\.50.*★★\s*\$5.*★★★\s*\$10', sizes): problems.append(f'{label}: sizes {sizes!r}')
-        trs = pg.locator('.menu .how-tbl tbody tr').count()
-        if trs != 8: problems.append(f'{label}: table has {trs} rows (NFL, the NBA and college basketball each a spread and a total row, college football and the NHL one)')
-        lad = pg.locator('.menu .how-ladder li').count()
-        if lad != 3: problems.append(f'{label}: the star ladder has {lad} steps')
-        xs = pg.locator('.menu .how-ladder li > span:not(.tier)').evaluate_all('els => [...new Set(els.map(e => Math.round(e.getBoundingClientRect().left)))]')
-        if len(xs) != 1: problems.append(f'{label}: ladder text starts at {xs}')
+        trs = pg.locator('.menu .how-tbl tbody tr').all_inner_texts()
+        if len(trs) != 5: problems.append(f'{label}: the results table has {len(trs)} rows, one for each sport expected')
+        if pg.locator('.menu .how-list li').count() != 5: problems.append(f'{label}: what each sport looks at: {pg.locator(".menu .how-list li").count()} sports')
         if pg.evaluate('document.documentElement.scrollWidth > window.innerWidth + 1'): problems.append(f'{label}: page scrolls sideways')
         wide = pg.locator('.menu .how-tbl-wrap').evaluate('e => e.scrollWidth > e.clientWidth + 1')
         if wide: problems.append(f'{label}: the table scrolls sideways')
-        # a $20 unit: ★ $10, ★★ $20, ★★★ $40
+        # the pay example follows Your unit
         pg.click('[data-act=unit][data-v="20"]'); pg.wait_for_timeout(200)
-        sizes = pg.locator('.menu .how-sizes').inner_text().replace('\n', ' ')
-        notes.append(f'{label} sizes at $20: {sizes}')
-        if not re.search(r'\$10.*\$20.*\$40', sizes): problems.append(f'{label}: unit not applied: {sizes!r}')
-        if pg.locator('.menu .how-ladder li').count() != 3: problems.append(f'{label}: the star ladder went missing after the unit change')
+        t2 = pg.locator('.menu .blk:has(h3:text-is("How picks work"))').inner_text()
+        if 'At −250, $20 wins only $8' not in t2: problems.append(f'{label}: the pay example ignores the unit')
         pg.click('[data-act=unit][data-v="5"]')
         pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
-        # the tracker: "By stars", star chips, nothing says graded
+        # the tracker: results by confidence, not stars; nothing says graded
         pg.click('.tab:has-text("Tracker")'); pg.wait_for_timeout(1500)
         tt = pg.locator('main').inner_text()
-        for m in re.finditer(r'.{0,60}(\bgraded\b|By tier|By level|\bLean\b|\bSolid\b|\bStrong\b).{0,40}', tt): problems.append(f'{label}: tracker says {m.group(0)!r}')
-        if 'picks bet $10' not in tt: problems.append(f'{label}: tracker stakes line missing')
+        for m in re.finditer(r'.{0,60}(\bgraded\b|By tier|By level|By stars|★|\bLean\b|\bSolid\b|\bStrong\b).{0,40}', tt): problems.append(f'{label}: tracker says {m.group(0)!r}')
+        if 'at $5 each' not in tt: problems.append(f'{label}: tracker stakes line missing: {tt[:300]!r}')
         ctx.close()
     b.close()
 print(json.dumps({'notes': notes, 'problems': problems}, indent=2, ensure_ascii=False))

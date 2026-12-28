@@ -243,5 +243,57 @@ console.log('big-game calls (5.0)');
   ok(g.r === 'won' && Math.abs(Number(g.net) - 100 / 110) < 0.01, 'and wins its unit at its price', g);
 }
 
+console.log('one score a pick (6.0)');
+{
+  const stats = async (q = '') => (await call('/api/track/stats?src=model&days=0' + q)).data;
+  const find = (d, id) => [...(d.pending || []), ...(d.graded || [])].find(x => x.id === id) || {};
+  const send = body => call('/api/track/sync', { method: 'POST', body });
+  const win = base({ league: 'nba', event: '9601', start: now + 2 * H, asof: now - 60e3, mv: 'nba 5.0', tier: 'win', market: 'ml', side: 'home', line: null, label: 'BOS to win', price: -180, conf: 66, p: 0.662, home: 'BOS', away: 'CLE', why: 'Our number gives BOS a 68% chance.' });
+  const sprd = base({ league: 'nba', event: '9601', start: now + 2 * H, asof: now - 60e3, mv: 'nba 5.0', tier: 'line', market: 'spread', side: 'away', line: 6.5, label: 'CLE +6.5', price: -110, conf: 56, p: 0.56, home: 'BOS', away: 'CLE' });
+  const tot = base({ league: 'nba', event: '9601', start: now + 2 * H, asof: now - 60e3, mv: 'nba 5.0', tier: 'line', market: 'total', side: 'over', line: 221.5, label: 'Over 221.5', price: -110, conf: 57, p: 0.57, home: 'BOS', away: 'CLE' });
+  // a pick an older model left on the game
+  await send({ picks: [base({ league: 'nba', event: '9601', start: now + 2 * H, asof: now - 5 * 60e3, mv: 'nba 4.3', tier: 'solid', side: 'away', line: 7.5, label: 'CLE +7.5', home: 'BOS', away: 'CLE' })] });
+  r = await send({ picks: [win, sprd, tot], lines: [{ id: 'm:nba:9601', asof: now, l: { sh: -7, shp: -110, sap: -110, tl: 223, top: -110, tup: -110, mh: -200, ma: 170 } }] });
+  ok(r.data.picks === 3, 'takes all three picks for one game', r.data);
+  let d = await stats();
+  const W = 'm:nba:9601', SP = 'm:nba:9601:spread', TT = 'm:nba:9601:total';
+  ok(find(d, W).lb === 'BOS to win' && find(d, W).mv === 'nba 5.0', "the winner replaces an older model's pick on the game", find(d, W));
+  ok([W, SP, TT].every(id => find(d, id).u === 1) && find(d, SP).mk === 'spread' && find(d, W).tr === 'win' && find(d, SP).tr === 'line', 'each has its own row, one unit', [W, SP, TT].map(id => find(d, id)));
+  ok(find(d, W).cl == null && find(d, W).cp === -200 && find(d, SP).cl === 7 && find(d, TT).cl === 223, "the game's lines reach all three, each on its own side", [W, SP, TT].map(id => [find(d, id).cl, find(d, id).cp]));
+  // who wins follows the news; the spread and total keep their first line
+  await send({ picks: [{ ...win, side: 'away', label: 'CLE to win', price: 105, conf: 52, p: 0.521, asof: now - 30e3 }, { ...sprd, line: 5.5, label: 'CLE +5.5', asof: now - 30e3 }] });
+  d = await stats();
+  ok(find(d, W).lb === 'CLE to win' && find(d, W).cf === 52 && find(d, W).pr === 105, 'a newer forecast of who wins replaces the last one', find(d, W));
+  ok(find(d, SP).lb === 'CLE +6.5', 'a spread keeps the line it was first taken at', find(d, SP));
+  await send({ picks: [{ ...win, label: 'OLD VIEW', asof: now - 50e3 }] });
+  ok(find(await stats(), W).lb === 'CLE to win', 'an older view does not');
+  await send({ picks: [{ ...win, mv: 'nba 4.3', tier: 'solid', label: 'OLD PAGE', asof: now }] });
+  const op = (await call('/api/track/open')).data.locked || [];
+  ok(op.some(x => x.id === SP && x.tier === 'line' && x.conf === 56), 'every device gets the saved spread and its score', op.filter(x => /9601/.test(x.id)));
+  await send({ picks: [{ ...win, asof: now + 1000 }] });
+  // no longer a play: taken back before the game, and only the winner can be
+  r = await send({ retire: [{ id: W, mv: 'nba 5.0', drop: 1 }, { id: SP, mv: 'nba 5.0', drop: 1 }, { id: TT, mv: 'nba 5.0' }] });
+  d = await stats();
+  ok(r.data.retired === 3 && !find(d, W).id && find(d, SP).id && find(d, TT).id, 'a winner that is no longer a play is taken back; saved spreads and totals stay', [r.data, W, SP, TT].map(x => (typeof x === 'string' ? [x, !!find(d, x).id] : x)));
+  await send({ picks: [{ ...win, asof: now + 2000 }] });
+  ok(find(await stats(), W).lb === 'BOS to win', 'and comes back when it is one again');
+  r = await send({ retire: [{ id: SP, mv: 'nba 5.1' }] });
+  ok(!find(await stats(), SP).id, 'a newer model retires an older spread');
+  // started games: the last forecast before the start is the one graded
+  const st2 = { start: now - 3 * H }, winD = { ...win, event: '9602', ...st2, asof: now - 4 * H, conf: 71, p: 0.71 };
+  await send({ picks: [winD, { ...sprd, event: '9602', ...st2, asof: now - 4 * H }, { ...win, event: '9603', ...st2, asof: now - 4 * H, conf: 63, p: 0.63 }, { ...win, event: '9604', ...st2, asof: now - 4 * H, conf: 64, p: 0.64 }] });
+  await send({ picks: [{ ...winD, side: 'away', label: 'TOO LATE', asof: now - 60e3 }], retire: [{ id: 'm:nba:9602', mv: 'nba 5.0', drop: 1 }] });
+  ok(find(await stats(), 'm:nba:9602').lb === 'BOS to win', 'nothing changes a forecast after the start, not even taking it back');
+  r = await call('/api/track/grade', { method: 'POST', body: { grades: [{ id: 'm:nba:9602', r: 'won', hs: 110, as: 100 }, { id: 'm:nba:9602:spread', r: 'lost', hs: 110, as: 100, cl: { sh: -8, shp: -110, sap: -110 } }, { id: 'm:nba:9603', r: 'won', hs: 110, as: 100 }, { id: 'm:nba:9604', r: 'lost', hs: 90, as: 100 }] } });
+  ok(r.data.graded === 4, 'a winner and a spread are graded', r.data);
+  d = await stats('&set=cur&mv=' + encodeURIComponent('nba 5.0'));
+  ok(Math.abs(find(d, 'm:nba:9602').net - 100 / 180) < 1e-3 && find(d, 'm:nba:9602:spread').cl === 8, 'at one unit and its price, the spread with its closing line', [find(d, 'm:nba:9602'), find(d, 'm:nba:9602:spread')]);
+  const sc = k => (d.scores || []).find(x => x.k === k) || {};
+  ok(sc('70').w === 1 && sc('70').l === 0 && Math.abs(sc('70').said - 71) < 1e-6 && sc('60').w === 1 && sc('60').l === 1 && Math.abs(sc('60').said - 63.5) < 1e-6 && sc('50').l === 1, 'results by score: what we said against how often it came through', d.scores);
+  ok(d.clv.n === 1 && d.clv.worse === 1, 'line moves count for the spread only: a forecast has no line to beat', d.clv);
+  const old = await stats('&set=old&mv=' + encodeURIComponent('nba 5.0'));
+  ok(!(old.scores || []).length, 'star picks from earlier models have no score bands', old.scores);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
