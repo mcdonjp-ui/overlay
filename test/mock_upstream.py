@@ -606,7 +606,7 @@ def athlete_stats(path, ath):
                             'statistics': [{'season': {'year': SEASON_END}, 'stats': [str(gp), str(gp), str(mn), f'{round(fga * 0.48, 1)}-{fga}', '48', '1-3', '33', '4-5', '80', '1.2', '4.5', '5.7', '4.1', '0.5', '1.1', '2.2', '2.0', str(pts)]}]}]}
 
 
-# 5.3: Sleeper's season stats (totals) and NFL trending adds/drops. Coby White and Zach Hyman differ from
+# 5.3: Sleeper's season stats (totals). Coby White and Zach Hyman differ from
 # their ESPN lines on purpose, so the page shows which source it used; Deandre Ayton isn't in Sleeper's
 # file, so his numbers still come from ESPN.
 SLEEPER = {
@@ -615,7 +615,6 @@ SLEEPER = {
     'nhl': [('Zach Hyman', 'EDM', 'RW', {'gp': 15, 'gs': 15, 'goals': 8, 'assists': 6, 'points': 14, 'minutes_on_ice': 275}, 'Out')],
     'nfl': [('sl1', 'Kirk Cousins', 'ATL', 'QB', 3, ''), ('sl2', 'Bijan Robinson', 'ATL', 'RB', 15, ''), ('sl3', 'Romeo Doubs', 'GB', 'WR', 8, 'Out'), ('sl4', 'Nobody Special', 'MIA', 'WR', 2, '')],
 }
-SLEEPER_TRENDING = {'add': [('sl1', 18250), ('sl2', 5200), ('sl4', 300)], 'drop': [('sl3', 9100), ('sl2', 7400)]}  # 5.3.1: Bijan on both lists
 
 
 def sleeper_stats(sport):
@@ -828,9 +827,6 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r'^/stats/(nba|nhl|nfl)/20\d\d$', p)  # 5.3: Sleeper
         if m:
             return self.send(sleeper_stats(m.group(1)))
-        m = re.match(r'^/v1/players/nfl/trending/(add|drop)$', p)
-        if m:
-            return self.send([{'player_id': pid, 'count': n} for pid, n in SLEEPER_TRENDING[m.group(1)]])
         if re.match(r'^/snap_counts/snap_counts_20\d\d\.csv$', p):
             return send_text(self, snaps_csv(), 'text/csv')
         if p == '/api/torvik/ratings/archive':  # cbbdata: a stand-in for its Parquet file

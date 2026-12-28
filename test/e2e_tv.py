@@ -15,7 +15,7 @@ with sync_playwright() as p:
         pg.goto(BASE + '/')
         pg.fill('input[name=password]', 'correct horse battery'); pg.click('button[type=submit]')
         pg.wait_for_selector('.play', timeout=25000)
-        pg.click('.tab:has-text("NHL")'); pg.wait_for_timeout(1200)
+        pg.click('.tab:has-text("NHL")'); pg.wait_for_timeout(2500)  # 5.4.3: past the tracker's first sync, which redraws the list
         row = pg.locator('.game:has(.ab:text-is("TOR"))').first
         txt = row.locator('.bc').inner_text()
         notes.append(f'{label}: {txt!r}')
@@ -33,8 +33,10 @@ with sync_playwright() as p:
         }).filter(Boolean)""")
         if bad:
             problems.append(f'{label}: channels run over: {bad}')
-        if OUT:
-            row.screenshot(path=f'{OUT}/tv_{label}.png')
+        if OUT:  # a redraw can swap the row out mid-shot: find it again and retry
+            for _ in range(3):
+                try: pg.locator('.game:has(.ab:text-is("TOR"))').first.screenshot(path=f'{OUT}/tv_{label}.png'); break
+                except Exception: pg.wait_for_timeout(700)
         ctx.close()
     b.close()
 print(json.dumps({'notes': notes, 'problems': problems}, indent=2, ensure_ascii=False))
