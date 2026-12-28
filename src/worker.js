@@ -439,6 +439,8 @@ function coversInjuries(url, env) {
   const lk = url.searchParams.get('league');
   const path = { ncaab: 'basketball/ncaab', ncaaf: 'football/ncaaf' }[lk];
   if (!path) return json({ error: 'bad_request' }, 400);
+  // 6.3: their bowl tracker: who each bowl team won't have (injuries, opt-outs, transfers), updated daily
+  if (url.searchParams.get('kind') === 'bowls') return lk === 'ncaaf' ? passthrough(`${coversBase(env)}/ncaaf/bowl-game-opt-out-tracker`, 900, 'text/html; charset=utf-8', BROWSER_INIT) : json({ error: 'bad_request' }, 400);
   return passthrough(`${coversBase(env)}/sport/${path}/injuries`, 1800, 'text/html; charset=utf-8', BROWSER_INIT);
 }
 function moneypuckTeams(url, env) {
