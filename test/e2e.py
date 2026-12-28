@@ -108,6 +108,9 @@ with sync_playwright() as p:
     groups = pg.evaluate("() => [...document.querySelectorAll('.grp')].map(g => [g.querySelector('.grp-title span').textContent, [...g.querySelectorAll('.play')].map(p => [p.querySelector('.pk-l').textContent, Number(p.querySelector('.dial').textContent.trim())])])")
     notes.append(f'Top picks groups: {groups}')
     order = ['Big games', 'Best of the rest', 'Spreads and totals', 'Big games that pay too little']
+    # 6.2: one pick a game (James)
+    keys = pg.eval_on_selector_all('.hero-play, .grp .play', 'els => els.map(e => e.dataset.key)')
+    if len(keys) != len(set(keys)): problems.append(f'[desktop] Top picks lists a game twice: {sorted(k for k in keys if keys.count(k) > 1)}')
     if [g[0] for g in groups] != [x for x in order if x in [g[0] for g in groups]] or not groups: problems.append(f'[desktop] Top picks groups: {[g[0] for g in groups]}')
     for name, rows in groups:
         sc = [x[1] for x in rows]
@@ -125,12 +128,12 @@ with sync_playwright() as p:
         cnt = pg.locator('.game').count()
         nodata = pg.locator('.game .nopick:has-text("Not enough rating")').count() + pg.locator('.game .nopick:has-text("Projection unavailable")').count()
         picks = pg.locator('.game .pk-l').count()
-        extra = pg.locator('.game .pk-x').count()
-        notes.append(f'{lg}: {cnt} game cards, {picks} with a pick ({extra} with a second pick), {nodata} without a model')
+        notes.append(f'{lg}: {cnt} game cards, {picks} with a pick, {nodata} without a model')
+        if picks > cnt: problems.append(f'[desktop] {lg}: {picks} picks on {cnt} games')
         if pg.locator('.game .tier-call').count(): problems.append(f'[desktop] {lg}: a big-game call is still shown')
-        # 6.0: every game with our ratings names a winner and its score
+        # 6.0: every game with our ratings has a pick and its score (6.2: the surest one)
         pre = pg.evaluate("() => [...document.querySelectorAll('.game')].filter(e => e.querySelector('.tm .wp')).map(e => [((e.querySelector('.pk-l') || {}).textContent || ''), ((e.querySelector('.dial') || {}).textContent || '').trim()])")
-        if any('to win' not in x[0] or not x[1].isdigit() for x in pre): problems.append(f'[desktop] {lg}: a game without a winner and a score: {pre}')
+        if any(not x[0] or not x[1].isdigit() for x in pre): problems.append(f'[desktop] {lg}: a game without a pick and a score: {pre}')
         if lg in ('NCAAF', 'NCAAB') and nodata:
             problems.append(f'[desktop] {lg}: {nodata} unmodeled games — power ratings not flowing')
         banner = pg.locator('.banner, .notice').all_inner_texts()

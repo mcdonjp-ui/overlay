@@ -8,7 +8,7 @@ BASE = 'http://127.0.0.1:8787'
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'test/out'
 notes, problems = [], []
 JARGON = ['grade', 'graded', 'Beat the close', '0.5u', '1u', '2u', 'in testing', 'pts from', 'Lean', 'Solid', 'Strong', 'LEAN', 'SOLID', 'STRONG', 'log-odds', 'calibrated', 'model', 'walk-forward', 'closing line']
-NEED = ['Every pick has one number: our confidence, out of 100', '50 is a coin flip. 70 is right 7 times in 10', 'Rockets to win, 72', 'who wins, the spread and the total',
+NEED = ['Every pick has one number: our confidence, out of 100', '50 is a coin flip. 70 is right 7 times in 10', 'Rockets to win, 72', 'who wins, the spread and the total', 'The lists show the one we’re surest of. Open a game to see all three.',
         'How often we’re right about who wins', 'Big games', 'Scored 60+', 'Every game', '66%', '70%', '59%', '72%', 'of 2,834', 'of 609', 'of 840',
         'Each sport is picked its own way', 'Every player’s stats and minutes this season', 'quarterbacks', 'goalies', 'TeamRankings', '60% ours, 40% theirs',
         'Big games always get a pick', 'Every NFL game, every bowl and playoff game, every game on national TV, and college games with ranked teams', 'Other games are picks when we’re at 60 or more',

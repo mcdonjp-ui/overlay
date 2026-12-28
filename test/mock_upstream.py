@@ -102,10 +102,10 @@ NCAAF = {t['abbr']: t for t in [
     T(57, 'FLA', 'Florida', 'Gators', '0021a5', 'fa4616', 9.0),
     T(333, 'ALA', 'Alabama', 'Crimson Tide', '9e1b32', 'ffffff', 22.5, rank=6),
     T(99, 'LSU', 'LSU', 'Tigers', '461d7c', 'fdd023', 16.5, rank=14),
-    T(87, 'ND', 'Notre Dame', 'Fighting Irish', '0c2340', 'c99700', 23.5, rank=8),
+    T(87, 'ND', 'Notre Dame', 'Fighting Irish', '0c2340', 'c99700', 23.5),
     T(2426, 'NAVY', 'Navy', 'Midshipmen', '00205b', 'b5a167', 6.0),
     T(2649, 'TOL', 'Toledo', 'Rockets', '15397f', 'f6b800', 1.5),
-    T(195, 'OHIO', 'Ohio', 'Bobcats', '00694e', 'ffffff', -1.0),
+    T(195, 'OHIO', 'Ohio', 'Bobcats', '00694e', 'ffffff', 5.2),
 ]}
 LEAGUE = {
     'nfl': dict(teams=NFL, path='football/nfl', odds='americanfootball_nfl', hfa=1.6, lg=22.5, scale=1.0),
@@ -168,7 +168,7 @@ game('ncaab', 'JAX', 'FLA', at(1, 18, 0), venue='Exactech Arena', city='Gainesvi
 game('ncaab', 'MIA', 'AUB', at(0, 19, 30), venue='Neville Arena', city='Auburn, AL', indoor=True, bc='SECN', offset=-1.0)
 
 # NCAAF: Thursday night + a Saturday slate at +3
-game('ncaaf', 'OHIO', 'TOL', at(1, 11, 0), venue='Glass Bowl', city='Toledo, OH', indoor=False, bc='ESPN2', offset=1.0, wx=dict(temperature=41, highTemperature=43, lowTemperature=39, gust=21, precipitation=55, conditionId='12'))
+game('ncaaf', 'OHIO', 'TOL', at(1, 11, 0), venue='Glass Bowl', city='Toledo, OH', indoor=False, bc='ESPN', offset=2.0, wx=dict(temperature=41, highTemperature=43, lowTemperature=39, gust=21, precipitation=55, conditionId='12'))
 game('ncaaf', 'ORE', 'OSU', at(3, 11, 0), venue='Ohio Stadium', city='Columbus, OH', indoor=False, bc='FOX', offset=-2.0, wx=dict(temperature=55, highTemperature=55, lowTemperature=55, gust=12, precipitation=0, conditionId='4'))
 game('ncaaf', 'UGA', 'MISS', at(3, 14, 30), venue='Vaught-Hemingway Stadium', city='Oxford, MS', indoor=False, bc='CBS', offset=1.5, wx=dict(temperature=66, highTemperature=68, lowTemperature=60, gust=8, precipitation=10, conditionId='2'))
 game('ncaaf', 'TEX', 'MIZ', at(3, 11, 0), venue='Faurot Field', city='Columbia, MO', indoor=False, bc='ABC', offset=-1.0, wx=dict(temperature=50, highTemperature=52, lowTemperature=47, gust=17, precipitation=30, conditionId='6'))

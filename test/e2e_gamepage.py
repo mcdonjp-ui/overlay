@@ -80,12 +80,55 @@ def check_wind(pg, label):
     pg.locator('.game:has(.ab:text-is("TOL"))').first.click(); pg.wait_for_selector('.sheet .scores .score-c', timeout=8000); pg.wait_for_timeout(600)
     card = pg.locator('.sheet .scores .score-c').nth(2).inner_text()
     if label == 'desktop': notes.append({'wind': card})
+    who = pg.locator('.sheet .scores .score-c').nth(0).inner_text()
+    if 'Our pick' not in who or 'Our pick' not in card: problems.append(f'{label}: both picks should be marked on the game page: {who!r} / {card!r}')
     if '55' not in card or 'Under' not in card or 'Why About 15 mph of wind is forecast at kickoff. Games that windy stayed under 729 of 1,316 times (55%).' not in card: problems.append(f'{label}: the windy game has no under pick: {card!r}')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
     # on Top picks its reason gives the gusts too, the number beside the weather icon
     pg.click('.tab:has-text("Top")'); pg.wait_for_timeout(300); pg.click('.seg button:has-text("All")'); pg.wait_for_timeout(400)
-    row = pg.locator('.play:has(.pk-l:has-text("Under")):has-text("TOL"):has-text("NCAAF")')
-    if not row.count() or 'Wind: 15 mph at kickoff, gusts to 21' not in row.first.inner_text(): problems.append(f'{label}: the wind pick on Top picks: {row.first.inner_text() if row.count() else None!r}')
+    # (6.2: the game is a toss-up, so the under is its surest pick and the only one listed, among the big games)
+    row = pg.locator('.grp:has(.grp-title:has-text("Big games")) .play:has-text("TOL"):has-text("NCAAF")')
+    if row.count() != 1 or 'Under' not in row.first.inner_text() or 'Wind: 15 mph at kickoff, gusts to 21' not in row.first.inner_text(): problems.append(f'{label}: the wind pick on Top picks: {row.all_inner_texts()}')
+
+
+# 6.2: once a game starts its row keeps the surest of the picks saved before it, and its page has them all.
+# (The live NBA game never had a pregame pick here, so it borrows the windy game's two.)
+def check_live(pg, label):
+    pg.click('.tab:has-text("NCAAF")'); pg.wait_for_timeout(300); pg.click('[data-act=filter][data-f=all]'); pg.wait_for_timeout(300)
+    src = pg.locator('.game:has(.ab:text-is("TOL"))').first.get_attribute('data-key')
+    pg.click('.tab:has-text("Top")'); pg.wait_for_timeout(400)
+    live = pg.locator('.game:has(.live)').first.get_attribute('data-key')
+    n = pg.evaluate("([a, b]) => { let n = 0; for (const x of ['', ':t']) { const v = localStorage.getItem('ov:snap:' + a + x); if (v) { localStorage.setItem('ov:snap:' + b + x, v); n++; } } return n; }", [src, live])
+    if n != 2: problems.append(f'{label}: the windy game saved {n} picks, two expected'); return
+    pg.reload(); pg.wait_for_selector('.play', timeout=25000); pg.wait_for_timeout(2500)
+    row = pg.locator(f'.game[data-key="{live}"]').first; txt = row.inner_text()
+    if row.locator('.pk-l').count() != 1 or 'Under' not in txt or 'to win' in txt or 'In progress' not in txt: problems.append(f'{label}: a live game with two saved picks: {txt!r}')
+    row.click(); pg.wait_for_selector('.sheet .thepick', timeout=8000); picks = pg.locator('.sheet .thepick .big').all_inner_texts()
+    notes.append({'live row': txt, 'its page': picks})
+    if len(picks) != 2 or not picks[0].startswith('Under') or 'to win' not in picks[1]: problems.append(f'{label}: a live game page lists {picks}')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+    pg.evaluate("b => { for (const x of ['', ':t']) localStorage.removeItem('ov:snap:' + b + x); }", live)
+    pg.reload(); pg.wait_for_selector('.play', timeout=25000); pg.wait_for_timeout(1500)
+
+
+# 6.2: a list shows one pick a game, the surest of the ones marked on its page; a lean only when nothing is
+def check_lists(pg, label):
+    seen = both = 0
+    for tab, f in (('NBA', None), ('NCAAF', 'all'), ('NCAAB', 'top25')):
+        pg.click(f'.tab:has-text("{tab}")'); pg.wait_for_timeout(300)
+        if f: pg.click(f'[data-act=filter][data-f={f}]'); pg.wait_for_timeout(300)
+        rows = pg.evaluate("() => [...document.querySelectorAll('.game')].filter(e => e.querySelector('.tm .wp') && e.querySelector('.pk-l')).map(e => [e.dataset.key, e.querySelector('.pk-l').textContent, Number(e.querySelector('.dial').textContent.trim())])")
+        for key, lab, n in rows:
+            pg.click(f'.game[data-key="{key}"]'); pg.wait_for_selector('.sheet .scores .score-c', timeout=8000); pg.wait_for_timeout(120)
+            cards = pg.evaluate("() => [...document.querySelectorAll('.sheet .scores .score-c')].map(c => [Number((c.querySelector('.dial') || {}).textContent || 0), ((c.querySelector('.sc-t') || {}).textContent || ''), ((c.querySelector('.sc-l') || {}).textContent || '')])")
+            pg.keyboard.press('Escape'); pg.wait_for_timeout(60)
+            marked = [i for i, c in enumerate(cards) if c[1] in ('Our pick', 'Pays too little')]
+            want = max(marked, key=lambda i: (cards[i][0], -i)) if marked else 0
+            got = 0 if 'to win' in lab else 2 if lab.startswith(('Over', 'Under')) else 1
+            seen += 1; both += len(marked) > 1
+            if got != want or abs(cards[got][0] - n) > 1: problems.append(f'{label} {tab} {key}: the list shows {lab!r} at {n}, its page has {cards}')
+    notes.append(f'{label}: {seen} games checked, {both} with more than one pick')
+    if not both: problems.append(f'{label}: no game with two picks to check')
 
 
 with sync_playwright() as p:
@@ -100,6 +143,10 @@ with sync_playwright() as p:
         calls_before = json.loads(pg.evaluate("fetch('http://127.0.0.1:9911/__calls').then(r => r.text()).catch(() => '{}')") or '{}')
         for tab, abbr in GAMES: check_game(pg, label, tab, abbr)
         check_wind(pg, label)
+        if label == 'desktop': check_lists(pg, label); check_live(pg, label)
+        # 6.1.2: a big game priced past -400 (nobody ranked, on NBC) isn't a play, but the college tab opens with it
+        pg.click('.tab:has-text("NCAAF")'); pg.wait_for_timeout(300); pg.click('.seg button:has-text("Big games")'); pg.wait_for_timeout(300)
+        if not pg.locator('.game:has(.ab:text-is("ND"))').count(): problems.append(f'{label}: a national TV game is missing from the college tab: {pg.locator(".game .ab").all_inner_texts()}')
         if label == 'desktop':
             # sections start closed; one opened stays open on the next game; Claude writes only when asked
             pg.click('.tab:has-text("NFL")'); pg.wait_for_timeout(300)
