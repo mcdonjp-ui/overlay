@@ -25,3 +25,24 @@ Sleeper weekly player logs: api.sleeper.com/stats/<nba|nhl|nfl>/<yr>/<week>?seas
 Found while checking the live page (Dec 28): Sleeper's season files for past years have seconds played (`sp`) and no `min`, so last
  season's player totals weren't loading; app.js reads either. With them in, live player values match the harness (CLE 3.9, BOS 0.8 on Dec 27-28).
 Totals: NBA and NCAAB use our own total alone (as tested); the NFL's stays 80% ours, 20% the others.
+
+6.1.0 (Dec 28, 2026) — James: "would it be possible to implement these as well" (nflverse, College Football Data / cfbfastR,
+ MoneyPuck / QuantHockey, StatsBomb / Football-Data.org). Each tested on past games; only what called more winners (or beat a
+ line) went in. "Mixed" is 60% ours, 40% DraftKings' price.
+nflverse -> NFL 4.1 (bt_nfl_41.mjs; 2,834 games, 2016-26): quarterbacks' runs + missing starters. Ours alone 64.5% -> 65.5% of
+ winners, log loss .6267 -> .6189 (7.7 per 1,000 better, standard error 2.0); weeks 1-16 only, 5.3 +/- 1.9. Mixed 1879-955 (66.3%),
+ 60+ 1383/1931 (71.6%), -2.5% at -400 or better. The closing price alone: 66.7%.
+ A run is worth -.387 a carry, +.097 a yard, +1.67 a touchdown, -3.853 a lost fumble (nflverse's rushing EPA, r2 .61).
+ A full-time starter who's out: about 1.07 points, any position but QB, K, P; times his share of snaps; none under 15%.
+ Completion percentage over expected added nothing. By position, or only players just hurt: worse.
+ z=.08932*(rh-ra)+.25732*(qh-qa)+.1387*(missing, home minus away, in points)+.2248*home, K 7.202; QB prior 250 plays, half-life 22 games.
+College Football Data -> not for winners (bt_cfb_epa.mjs; 6,524 games since 2018, 1,282 with TeamRankings): adjusted EPA a play, FEI,
+ Elo, talent and returning production add nothing beside our margins and TeamRankings (72.6% either way).
+ -> NCAAF 5.1's windy unders (bt_cfb_wind.mjs; 8,406 outdoor games, 2015-26, wind measured at kickoff): 12+ mph 729-587 (55.4%)
+ at the close, ten of twelve seasons above even; 332-229 (59%) at the open since 2021; calm days 50-50; neutral sites 20-22.
+ Past forecasts couldn't be fetched here, so the rule stands on measured wind (the NFL's was tested on forecasts, and held).
+MoneyPuck-style expected goals -> not used (bt_nhl_xg.mjs; 3,450 games, 2,345 with real prices): 57.2% against 58.4% alone, 57.6%
+ against 59.1% mixed. Stays on the hockey page as a comparison. QuantHockey is scoring totals, which Sleeper already gives us.
+StatsBomb, Football-Data.org: soccer only.
+Checked: the site's quarterback and team numbers match the test's (2026, weeks 5, 10 and 14: quarterbacks within .003 points a game,
+ teams within .1 on average, .26 at most).
