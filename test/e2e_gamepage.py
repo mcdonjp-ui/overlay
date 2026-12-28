@@ -82,6 +82,10 @@ def check_wind(pg, label):
     if label == 'desktop': notes.append({'wind': card})
     if '55' not in card or 'Under' not in card or 'Why About 15 mph of wind is forecast at kickoff. Games that windy stayed under 729 of 1,316 times (55%).' not in card: problems.append(f'{label}: the windy game has no under pick: {card!r}')
     pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+    # on Top picks its reason gives the gusts too, the number beside the weather icon
+    pg.click('.tab:has-text("Top")'); pg.wait_for_timeout(300); pg.click('.seg button:has-text("All")'); pg.wait_for_timeout(400)
+    row = pg.locator('.play:has(.pk-l:has-text("Under")):has-text("TOL"):has-text("NCAAF")')
+    if not row.count() or 'Wind: 15 mph at kickoff, gusts to 21' not in row.first.inner_text(): problems.append(f'{label}: the wind pick on Top picks: {row.first.inner_text() if row.count() else None!r}')
 
 
 with sync_playwright() as p:
