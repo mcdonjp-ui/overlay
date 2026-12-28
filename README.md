@@ -1,4 +1,4 @@
-# Overlay — source (v6.0.0)
+# Overlay — source (v6.1.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -63,7 +63,7 @@ never go in the repo; they stay in Cloudflare (Settings → Variables and Secret
 Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 IDs in
 `wrangler.toml`, and its own secrets.
 
-## How picks work (6.0.0)
+## How picks work (6.1.0)
 
 One score a pick, from 50 to 99: about how many times in 100 a pick like it is right. No stars, no separate
 confidence, no rules or patterns. Every game page opens with three of them on the same scale: who wins, the
@@ -74,16 +74,17 @@ the home team wins, with the pieces it's made of):
 
 | Sport | Built from | Right, all games | Big games | Scored 60+ |
 |---|---|---|---|---|
-| NFL 4.0 | tonight's quarterbacks by their passing game by game (Sleeper), each team's margins with its quarterback taken out, other injuries, home field | 66.1% of 3,596 | same | 71.6% |
+| NFL 4.1 | tonight's quarterbacks by their passing and running game by game (Sleeper), each team's margins with its quarterback taken out, missing starters by their share of snaps (nflverse), home field | 66.3% of 2,834 | same | 71.6% |
 | NBA 5.0 | every player's stats and minutes game by game (Sleeper) for the lineup playing tonight, what the team's results say beyond its players (shooting luck out), home court | 69.6% of 2,601 | 66.3% of 609 | 74.0% |
 | NHL 5.0 | luck-free goal margins, tonight's starting goalies, missing skaters by their scoring (Sleeper), a second game in two nights, home ice | 59.4% of 2,821 | 62.2% of 238 | 65.0% |
 | NCAAB 8.0 | our own efficiency ratings from every box score and TeamRankings, injuries, home court | 72.1% of 5,253 | 68.8% of 840 | 78.0% |
-| NCAAF 5.0 | our own ratings from every FBS game and TeamRankings, injuries, home field | 72.4% of 1,374 | 70.8% of 664 | 77.4% |
+| NCAAF 5.1 | our own ratings from every FBS game and TeamRankings, injuries, home field | 72.4% of 1,374 | 70.8% of 664 | 77.4% |
 
 The final chance is 60% ours and 40% DraftKings' price without its cut (in log-odds), which beat either one
 alone in every sport. Fitted only on games before each one tested; the scores are honest (a 65 wins about
 65% of the time). The projected score is the same mix, so it always agrees with who we say wins. Research:
-`research/bt_win*.js`, `research/bt_nfl_win.mjs`; every number is in `research/NOTES_6.0.md`.
+`research/bt_win*.js`, `research/bt_nfl_win.mjs`, `research/bt_nfl_41.mjs`; every number is in
+`research/NOTES_6.0.md`.
 
 **Being right isn't profit.** At prices of -400 or better, a flat bet on every winner returned NFL -2.6%,
 NBA -1.6%, NHL -5.6%, NCAAB -5.8% and NCAAF about -3%: DraftKings' cut, since favorites pay less. Settings
@@ -93,9 +94,11 @@ says so in plain words.
 did in tests (`spreadZ`, `totalZ`). They were worth something against an early line and nothing by game time,
 so the chance fades from full at 12 hours out to none at 2 (`freshness`), and by half once the line has moved
 a point. Scored 55+ against the opening line, on seasons they weren't fitted on: college basketball spreads
-300-206 and totals 357-265, NBA totals 84-63. Football spreads never beat the line, so they sit at 50-52;
-the NFL total has one thing that did (9+ mph of wind: unders). Hockey's puck line and total are mostly
-DraftKings' own price.
+300-206 and totals 357-265, NBA totals 84-63. Football spreads never beat the line, so they sit at 50-52.
+Football totals have one thing that did, wind: unders at 9+ mph in the NFL, and at 12+ mph in college (729-587
+against the closing total, 2015-26). Both come from the Open-Meteo forecast at the stadium for open-air games
+within 30 hours (`loadWind`; college stadiums go by ESPN's venue id, `CFB_OPEN_AIR`). Hockey's puck line and
+total are mostly DraftKings' own price.
 
 **Which ones are our plays** (listed on Top picks, tracked at one unit): the winner of every big game
 (`isMajor`: every NFL game, every bowl and playoff game, national TV, ranked college matchups), any other
@@ -329,3 +332,10 @@ Without them the NBA falls back to the team rating and the NFL to the team ratin
   pages, out of Claude's packet (fantasyBuzz) and prompt (p12), and the worker's kind=trending route is
   removed. Sleeper stays for its player stats.
   6.0.0 (Dec 28): one score, a winner model for every sport, and three scores on every game page (above).
+  6.1.0 (Dec 28): James's list of data sources, each tested on past games first. nflverse: NFL 4.1 counts
+  quarterbacks' running and every missing starter (about a point for a full-timer, at any position); our
+  own number went from 64.5% of winners to 65.5%, and mixed with the price it stays at 66%. College
+  Football Data: no more winners beside our ratings and TeamRankings, but twelve seasons of its lines and
+  weather gave NCAAF 5.1 its windy unders. MoneyPuck's expected goals called fewer winners, so they stay a
+  comparison; StatsBomb and Football-Data.org are soccer. Also: a spread or total pick now says why on its
+  own card (`whyText`).
