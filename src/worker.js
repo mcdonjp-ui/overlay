@@ -13,9 +13,9 @@
 
 /*__ASSETS__*/
 
-const VERSION = '5.4.2';
+const VERSION = '5.4.3';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
-const PROMPT_VERSION = 'p11';
+const PROMPT_VERSION = 'p12';
 
 const LEAGUES = {
   nfl:   { espn: 'football/nfl',                       odds: 'americanfootball_nfl' },
@@ -304,20 +304,14 @@ async function passthrough(u, maxAge, type = 'application/json; charset=utf-8', 
 }
 
 // ------------------------------------------------------------------ Sleeper (5.3)
-// Sleeper's free fantasy data (no account or key): every player's season numbers with his injury
-// status, one file a sport (kind=stats; the NFL's only for quarterbacks, backs and receivers), and the
-// NFL players fantasy managers added or dropped most in the last day (kind=trending). Streamed through
-// unparsed, so the page's browser cache keeps it (stats 6 hours, trending 30 minutes).
+// Sleeper's free player stats (no account or key): every player's season numbers with his injury
+// status, one file a sport (kind=stats; the NFL's only for quarterbacks, backs and receivers). Streamed
+// through unparsed, so the page's browser cache keeps it (6 hours). 5.4.3: the fantasy adds and drops
+// (kind=trending) are gone.
 const sleeperBase = env => base(env, 'SLEEPER_BASE', 'https://api.sleeper.com');
-const sleeperV1Base = env => base(env, 'SLEEPER_V1_BASE', 'https://api.sleeper.app/v1');
 function sleeperData(url, env) {
   const sport = url.searchParams.get('sport'), kind = url.searchParams.get('kind');
   if (!['nfl', 'nba', 'nhl'].includes(sport)) return json({ error: 'bad_request' }, 400);
-  if (kind === 'trending') {
-    const type = url.searchParams.get('type') === 'drop' ? 'drop' : 'add';
-    if (sport !== 'nfl') return json({ error: 'bad_request' }, 400);
-    return passthrough(`${sleeperV1Base(env)}/players/nfl/trending/${type}?lookback_hours=24&limit=100`, 1800);
-  }
   const season = url.searchParams.get('season') || '';
   if (kind !== 'stats' || !/^20\d\d$/.test(season)) return json({ error: 'bad_request' }, 400);
   const pos = sport === 'nfl' ? '&position[]=QB&position[]=RB&position[]=WR&position[]=TE' : '';
@@ -604,7 +598,7 @@ const SYSTEM_PROMPT = [
   "You write the short game previews on Overlay, a private sports-picks site, for a fan who is about to watch the game. The page around your preview already shows every number (win chances, ratings, records, injuries and what they cost), so your job is what the numbers can't show: how this game should look on TV, told in plain everyday words, like a friend on the couch who follows both teams.",
   "You get one game as JSON: Overlay's pick (pick.means says what has to happen in the game) and why it was made, Overlay's projected score and win chances, each team's key players (keyPlayers: season leaders or top scorers from current data, and the starting goalies in hockey), injuries, recent results, weather, pace and ESPN's predictor.",
   'Rules:',
-  '- Use only the data given. Name only players who appear in it (keyPlayers, injuries, fantasyBuzz); rosters change, and the data is current. Never invent stats, injuries, streaks, matchups, quotes or news.',
+  '- Use only the data given. Name only players who appear in it (keyPlayers, injuries); rosters change, and the data is current. Never invent stats, injuries, streaks, matchups, quotes or news.',
   "- keyPlayers says what each team's list is (who): in the NBA and NHL, the top scorers who aren't ruled out, so a missing star won't be on it and the top name isn't always the team's leading scorer; elsewhere, the team's season leaders. Describe players by what the data says, never as tonight's starter unless the data says so. A player listed out in injuries won't play; say what his absence changes.",
   "- The pick is fixed. Show how it happens in the game, in your own words (\"means\" is a guide, not a phrase to copy): \"Houston wins, and it shouldn't be close\", \"Clemson wins, but Le Moyne hangs around\", \"neither offense gets going\". Don't overrule it.",
   "- If projectionAgrees is false, say plainly that this one is closer than it looks, then what in this game makes the pick happen.",
