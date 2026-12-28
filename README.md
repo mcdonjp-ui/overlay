@@ -1,4 +1,4 @@
-# Overlay — source (v6.2.0)
+# Overlay — source (v6.2.1)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -351,3 +351,5 @@ Without them the NBA falls back to the team rating and the NFL to the team ratin
   (`isMajor`), so a bowl priced past -400 shows there too; since 6.0 those had dropped out of its first view
   because they aren't counted as plays. On narrow screens the number circles line up and a pick's name stays
   on one line.
+  6.2.1 (Dec 28): in a window 900 to 1000 px wide, a matchup of two ranked teams ran into the reason beside it;
+  the columns are fixed now, and test/e2e_rows.py checks every list for text over text at six widths.
