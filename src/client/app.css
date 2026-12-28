@@ -732,11 +732,6 @@ figure.trk-chart { position: relative; margin: 20px 0 0; padding-top: 16px; bord
 .inj .st.out i { background: var(--crit); } .inj .st.doubt i { background: var(--serious); } .inj .st.q i { background: var(--warn); }
 .inj .imp { grid-column: 2; grid-row: 1 / span 2; align-self: center; font: 700 12px/1 var(--font); color: var(--ink); background: var(--surface-3); padding: 5px 7px; border-radius: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .inj .none { color: var(--ink-3); font-size: 14px; margin: 0; }
-/* 5.3: NFL fantasy buzz from Sleeper under each team's injuries */
-.inj .buzz { margin: 10px 0 0; display: grid; gap: 4px; font: 500 12.5px/1.35 var(--font); color: var(--ink-2); }
-.inj .buzz span { overflow-wrap: anywhere; }
-.inj .buzz .add::before { content: '+ '; font-weight: 700; color: var(--ink); }
-.inj .buzz .drop::before { content: '− '; font-weight: 700; color: var(--ink-3); }
 
 /* recent form */
 .form { display: grid; gap: 14px; }

@@ -943,7 +943,7 @@ async function athleteLine(lk, id, season) {
   LS.set(key, { at: Date.now(), v: v || null });
   return v;
 }
-// ---------------- Sleeper (5.3): free fantasy stats through the worker (/api/src/sleeper)
+// ---------------- Sleeper (5.3): free player stats through the worker (/api/src/sleeper)
 // Every player's season numbers and injury status, one file a sport, kept trimmed for 6 hours.
 // Sleeper's season is the year it starts (2026 for 2026-27); its team codes differ from ESPN's in places.
 const SLEEPER_TEAM = { nba: { GS: 'GSW', NO: 'NOP', NY: 'NYK', SA: 'SAS', UTAH: 'UTA', WSH: 'WAS' }, nhl: { UTAH: 'UTA' }, nfl: { WSH: 'WAS' } };
@@ -984,33 +984,6 @@ function sleeperLine(slp, lk, i, abbr) {
   if (!e) return null;
   return lk === 'nhl' ? sleeperHockeyLine(e.st, e.pos) : sleeperBasketballLine(e.st);
 }
-// NFL fantasy buzz: the players Sleeper's fantasy managers added or dropped most in the last day,
-// named from its season stats, by team (kept 30 minutes). Shown on the game page and in Claude's
-// write-up; it isn't in the number (Sleeper keeps no history of it to test).
-async function loadSleeperBuzz(fresh) {
-  const key = 'ov:slp:buzz', c = LS.get(key);
-  if (!fresh && c && Date.now() - c.at < 30 * 60e3) return c.v;
-  const get = t => getJSON(`/api/src/sleeper?sport=nfl&kind=trending&type=${t}`, { fresh }).then(r => (Array.isArray(r.data) ? r.data : []));
-  const [adds, drops, slp] = await Promise.all([get('add'), get('drop'), loadSleeperStats('nfl', false)]);
-  // One line a player: someone on both lists shows both counts, under the bigger one.
-  const v = {}, by = new Map();
-  for (const [list, kind] of [[adds, 'add'], [drops, 'drop']]) for (const x of list) {
-    const id = String(x && x.player_id), e = slp.byId.get(id), n = Number(x && x.count) || 0;
-    if (!e || !(n >= 500)) continue;
-    let b = by.get(id);
-    if (!b) { b = { name: e.name, pos: e.pos, inj: e.inj, add: 0, drop: 0 }; by.set(id, b); (v[e.team] = v[e.team] || []).push(b); }
-    b[kind] += n;
-  }
-  for (const t of Object.keys(v)) v[t] = v[t].map(b => ({ ...b, kind: b.add >= b.drop ? 'add' : 'drop', n: Math.max(b.add, b.drop) })).sort((a, b) => b.n - a.n).slice(0, 4);
-  LS.set(key, { at: Date.now(), v });
-  return v;
-}
-const buzzFor = (g, side) => { const B = (S.raw.nfl || {}).buzz; return g.league === 'nfl' && B ? B[slpTeam('nfl', g[side].abbr)] || [] : []; };
-const buzzText = b => {
-  const add = b.add != null ? b.add : b.kind === 'add' ? b.n : 0, drop = b.drop != null ? b.drop : b.kind === 'drop' ? b.n : 0;
-  const did = [[add, 'added'], [drop, 'dropped']].filter(d => d[0] > 0).sort((p, q) => q[0] - p[0]).map(d => `${d[1]} ${d[0].toLocaleString()}`);
-  return `${b.name} (${b.pos}${b.inj ? `, ${b.inj.toLowerCase()}` : ''}) ${did.join(' and ')} times`;
-};
 // 5.4: who a viewer should know, for Claude's preview, and what the list is. The NBA and NHL list each
 // team's top three scorers who aren't ruled out, from Sleeper's season numbers; everyone else (or when
 // Sleeper's file isn't in) gets ESPN's season leaders. Anyone out or doubtful is left off: the injuries
@@ -1402,7 +1375,6 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
     jobs.dr = settle(loadDRatings(lk, fresh));
     if (lk !== 'nhl') jobs.tr = settle(loadTeamRankings(lk, fresh));
     if (['nfl', 'nba', 'nhl'].includes(lk)) jobs.inj = settle(getJSON(`/api/espn/injuries?league=${lk}`, { fresh }));
-    if (lk === 'nfl') jobs.buzz = settle(soft(loadSleeperBuzz(fresh), 12000));
     if (lk === 'ncaab' || lk === 'ncaaf') jobs.cov = settle(loadCovers(lk, fresh));
   }
   const keys = Object.keys(jobs);
@@ -1469,7 +1441,6 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
     next.injReady = injReady;
     if (R.dr) next.dr = R.dr.ok ? R.dr.v : (raw.dr || null);
     if (R.tr) next.tr = R.tr.ok ? R.tr.v : (raw.tr || null);
-    if (R.buzz) next.buzz = R.buzz.ok ? R.buzz.v : (raw.buzz || null);
     S.raw[lk] = next;
   }
   const rr = S.raw[lk];
@@ -1850,7 +1821,6 @@ function analysisPacket(g) {
       name: `${m.model.label} ${m.model.version}`,
       sources: m.proj.parts.map(p => ({ source: p.label, margin: p.margin == null ? null : p.margin === 0 ? 'even' : `${p.margin > 0 ? H.abbr : A.abbr} by ${Math.abs(p.margin)}`, total: p.total })),
       missingSources: missingSources(g),
-      fantasyBuzz: g.league === 'nfl' ? [...buzzFor(g, 'away').map(b => `${g.away.abbr}: ${buzzText(b)} on Sleeper in the last day`), ...buzzFor(g, 'home').map(b => `${g.home.abbr}: ${buzzText(b)} on Sleeper in the last day`)] : undefined,
       pace: m.proj.pace ? `${m.proj.pace.poss} expected possessions (${A.abbr} averages ${m.proj.pace.away}, ${H.abbr} ${m.proj.pace.home}, D-I average ${m.proj.pace.lg})` : null,
     } : null,
     pick: lead ? {
@@ -3416,11 +3386,9 @@ function injuryInner(g) {
     const li = (i, imp) => `<li><span class="who">${esc(i.name)}<small>${esc(i.pos)}${i.note ? ` · ${esc(i.note)}` : ''}</small></span>${imp >= (hockey ? 0.01 : 0.05) ? `<span class="imp">−${fmtNum(imp, hockey ? 2 : 1)} ${hockey ? 'g' : 'pts'}</span>` : ''}<span class="st ${cls(i.status)}"><i></i>${esc(i.status)}</span></li>`;
     const items = [...flagged.map(f => li(f, f.pts)), ...rest.map(i => li(i, 0))].join('');
     const reported = !!(S.raw[g.league] && S.raw[g.league].inj);
-    const bz = buzzFor(g, side);
-    const buzz = bz.length ? `<p class="buzz">${bz.map(b => `<span class="${b.kind}">${esc(buzzText(b))}</span>`).join('')}</p>` : '';
-    return `<div><h4>${logo(t, 20)}${esc(t.abbr)}</h4>${items ? `<ul>${items}</ul>` : `<p class="none">${all.length || reported ? 'No significant injuries.' : 'No injury report for this game.'}</p>`}${buzz}</div>`;
+    return `<div><h4>${logo(t, 20)}${esc(t.abbr)}</h4>${items ? `<ul>${items}</ul>` : `<p class="none">${all.length || reported ? 'No significant injuries.' : 'No injury report for this game.'}</p>`}</div>`;
   };
-  const credit = g.league === 'nfl' && (buzzFor(g, 'away').length || buzzFor(g, 'home').length) ? ' Fantasy moves in the last day are from Sleeper.' : (g.league === 'nba' || g.league === 'nhl') ? ' Player numbers are from Sleeper (ESPN when Sleeper doesn’t have them).' : '';
+  const credit = g.league === 'nba' || g.league === 'nhl' ? ' Player numbers are from Sleeper (ESPN when Sleeper doesn’t have them).' : '';
   const loading = !(S.raw[g.league] && S.raw[g.league].inj) && s && s.status === 'loading';
   return loading ? '<div class="sk sk-line"></div><div class="sk sk-line" style="width:70%"></div>' : `<p class="fold-note">The number beside a player is what his absence costs the projection.${credit}</p><div class="inj">${col('away')}${col('home')}</div>`;
 }
@@ -3586,7 +3554,7 @@ function howPicks() {
       <li><b>Earlier is better.</b> Our edge is biggest against DraftKings’ early lines, so look early. The exception is college basketball totals: they now wait for the total to move toward ours, and those won 54% (2 to 4 points off) and 62% (4 to 6) even against the final total.</li>
     </ul>
     <h4 class="how-h">The sources</h4>
-    <p>Our number is 80% Overlay’s own rating, built from this season’s games. The outside sources are the rest, and each one gets a vote when we ask whether they agree. Injured players cost their team what they produce: NBA and NHL players by their numbers this season from Sleeper (ESPN’s when Sleeper doesn’t have them), NFL players by their share of snaps. NFL game pages also show Sleeper’s fantasy buzz (the players added or dropped most in the last day), as news, not in the number.</p>
+    <p>Our number is 80% Overlay’s own rating, built from this season’s games. The outside sources are the rest, and each one gets a vote when we ask whether they agree. Injured players cost their team what they produce: NBA and NHL players by their numbers this season from Sleeper (ESPN’s when Sleeper doesn’t have them), NFL players by their share of snaps.</p>
     <ul class="how-list">${srcs}</ul>
     <h4 class="how-h">Locked picks</h4>
     <p>A pick is saved at the first line and price we see. It wins or loses at that line, even if the line moves later. The Tracker’s “Line moved our way” shows how often DraftKings moved toward our pick afterward, which is a good sign.</p>`;
@@ -3748,6 +3716,7 @@ setInterval(() => { if (document.visibilityState === 'visible' && !S.loading) re
 // =================================================================== boot
 (async function boot() {
   pruneSnaps();
+  LS.del('ov:slp:buzz'); // 5.4.3: the fantasy adds and drops are gone
   syncThemeColor();
   const had = hydrate();
   if (had) { S.hydrated = true; }
