@@ -23,6 +23,9 @@
 // The chance a listed player misses the game, by his status.
 export function missChance(status) {
   const s = String(status || '').toLowerCase();
+  if (/first half/.test(s)) return 0.5;
+  if (/transferring/.test(s)) return 0.9; // (a few play before they leave)
+  if (/likely out/.test(s)) return 0.75;
   if (/\bout\b|injured reserve|\bir\b|suspen|inactive|season/.test(s)) return 1;
   if (/doubtful/.test(s)) return 0.75;
   if (/game[- ]time|\bgtd\b/.test(s)) return 0.4;
@@ -104,8 +107,20 @@ export const NFL_POS = { QB: 4.5, K: 0.35, PK: 0.35, P: 0.1, LS: 0.05 }, NFL_STA
 export const nflValue = (pos, share) => { const s = Math.max(0, Math.min(1, share || 0)), v = NFL_POS[String(pos || '').toUpperCase()]; return v != null ? v * s : s >= 0.15 ? NFL_STARTER * s : 0; };
 // College football: a season leader by what he does (cat: passing / rushing / receiving), anyone
 // else a small amount by position.
-export const CFB_LEAD = { passingLeader: 6, rushingLeader: 1, receivingLeader: 0.9 };
+export const CFB_LEAD = { passingLeader: 5, rushingLeader: 1, receivingLeader: 0.9 };
 export const cfbValue = (cat, pos) => CFB_LEAD[cat] ?? ({ QB: 0.5, RB: 0.2, WR: 0.2, TE: 0.2, OL: 0.25, OT: 0.25, G: 0.2, C: 0.2 }[String(pos || '').toUpperCase()] ?? 0.15);
+
+// 6.3: a bowl team's missing player, by the snaps he played this season (a full-time starter plays about 700).
+// The top passer counts for as much of the season as he played; anyone else is the NFL's 1.07 points for a
+// full-time starter times his share of the snaps, whatever his position (under 15%: nothing). Checked against
+// DraftKings' lines on 18 bowls (Dec 28, 2026): the gap between our number and the line is best explained by
+// about 1.0 a starter (give or take 0.5) and 4 a quarterback (give or take 2.6).
+export const CFB_STARTER = NFL_STARTER, CFB_SNAPS = 700;
+export function cfbBowlValue(p, cat) {
+  const part = Math.max(0, Math.min(1, (p.snaps || 0) / CFB_SNAPS)), qb = /^QB$/i.test(p.pos || '');
+  if (qb && cat === 'passingLeader') return { value: CFB_LEAD.passingLeader, share: Math.max(0, Math.min(1, (p.wk ?? 13) / 13)) };
+  return { value: part < 0.15 ? 0 : qb ? 0.5 : CFB_STARTER, share: part };
+}
 
 // entries: [{name, pos, status, value, share, note}] for one team. Returns the projection change
 // (negative) and the players behind it, biggest first.

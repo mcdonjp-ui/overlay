@@ -1194,6 +1194,57 @@ function parseCovers(html) {
   }
   return out;
 }
+// 6.3: who each bowl and playoff team won't have: injuries, opt-outs and transfers, with the snaps each one played
+// this season (Covers' bowl tracker, updated daily; its weekly injury page goes stale once the bowls start).
+function bowlStatus(st, note) {
+  const s = st.toLowerCase(), w = /since week (\d+)/i.exec(note);
+  if (/questionable/.test(s)) return 'Questionable';
+  if (/doubtful/.test(s)) return 'Doubtful';
+  if (/suspend/.test(s)) return /first half/i.test(note) ? 'Out first half' : 'Suspended';
+  if (/opt-out|declared/.test(s)) return 'Opted out';
+  if (/portal/.test(s)) return 'Transferring';
+  if (/injured/.test(s)) return /\(out\)/.test(s) || /^out\b/i.test(note) || (w && Number(w[1]) <= 10) ? 'Out' : 'Likely out'; // hurt late in the season: he could be back
+  return /not with/.test(s) ? 'Out' : '';
+}
+function parseBowls(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html'), out = [], tx = x => (x.textContent || '').replace(/\s+/g, ' ').trim();
+  for (const h of doc.querySelectorAll('h3')) {
+    const team = /^(.+?) opt-outs, injuries/i.exec(tx(h));
+    if (!team) continue;
+    let e = h.nextElementSibling, t = null;
+    for (let i = 0; i < 4 && e && !t && !/^H[1-4]$/.test(e.tagName); i++, e = e.nextElementSibling) t = e.matches('table') ? e : e.querySelector('table');
+    const players = [];
+    for (const tr of t ? t.querySelectorAll('tr') : []) {
+      const c = [...tr.children].map(tx), at = (c[0] || '').lastIndexOf(',');
+      if (c.length < 4 || at < 2 || tr.querySelector('th')) continue;
+      const name = c[0].slice(0, at).trim(), pos = c[0].slice(at + 1).trim().replace(/\/.*/, ''), note = /^n\/a$/i.test(c[3]) ? '' : c[3], status = bowlStatus(c[1], note), n = Number(c[2].replace(/,/g, ''));
+      if (!status || /^(HC|OC|DC)$|coach/i.test(pos) || /hasn.t played this season/i.test(note)) continue; // (coaches who left are in the table too)
+      const gone = /since week (\d+)/i.exec(note);
+      players.push({ name, full: name, pos, status, detail: note, snaps: Number.isFinite(n) ? n : 0, wk: gone ? Number(gone[1]) : 13 });
+    }
+    if (t) out.push({ team: team[1], players });
+  }
+  return out;
+}
+async function loadBowls(fresh) {
+  const key = 'ov:bowls1', c = LS.get(key);
+  if (c && !fresh && Date.now() - c.at < 1200e3) return c.v;
+  try {
+    const v = parseBowls(await getText('/api/src/covers?league=ncaaf&kind=bowls', { fresh, timeout: 20000 }));
+    if (v.length) { LS.set(key, { at: Date.now(), v }); return v; }
+  } catch {}
+  if (c && Date.now() - c.at < 36 * 3600e3) return c.v;
+  throw new Error('Bowl injury and opt-out list unavailable');
+}
+// The bowl list onto the slate, by school name: it replaces the weekly page's list for a team it has.
+function withBowls(inj, bowls, games) {
+  const by = new Map((bowls || []).map(b => [normTeam(b.team), b]));
+  for (const g of games) if (g.post) for (const t of [g.home, g.away]) {
+    const b = by.get(normTeam((t.team && t.team.location) || ''));
+    if (b) inj.set(t.id, b.players.map(p => ({ ...p, id: '' })));
+  }
+  return inj;
+}
 async function loadCovers(lk, fresh) {
   const key = `ov:cov2:${lk}`, c = LS.get(key);
   if (c && !fresh && Date.now() - c.at < 3600e3) return c.v;
@@ -1328,6 +1379,10 @@ function injuryFor(g, side, list) {
     } else if (lk === 'ncaaf') {
       const lead = (t.leaders || []).filter(l => CFB_LEAD[l.cat] && normName(l.name) === normName(i.full || i.name)).sort((a, b) => CFB_LEAD[b.cat] - CFB_LEAD[a.cat])[0];
       value = cfbValue(lead && lead.cat, i.pos); note = lead ? LEAD_NOTE[lead.cat] : '';
+      if (i.snaps != null) { // 6.3: the bowl list says how much he played
+        const v = cfbBowlValue(i, lead && lead.cat); value = v.value; share = v.share;
+        note = [lead ? LEAD_NOTE[lead.cat] : '', i.snaps ? `${i.snaps} snaps` : '', i.wk > 0 && i.wk < 13 ? `out since week ${i.wk}` : ''].filter(Boolean).join(', ');
+      }
     }
     if (value == null) { const w = leaderWeight(lk, t.leaders, i.name); value = w; note = w ? 'team leader' : ''; }
     entries.push({ name: i.name, pos: i.pos, status: i.status, value, share, note });
@@ -1514,6 +1569,7 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
     if (lk !== 'nhl') jobs.tr = settle(loadTeamRankings(lk, fresh));
     if (['nfl', 'nba', 'nhl'].includes(lk)) jobs.inj = settle(getJSON(`/api/espn/injuries?league=${lk}`, { fresh }));
     if (lk === 'ncaab' || lk === 'ncaaf') jobs.cov = settle(loadCovers(lk, fresh));
+    if (lk === 'ncaaf' && [11, 0].includes(today.getMonth())) jobs.bowls = settle(loadBowls(fresh));
   }
   const keys = Object.keys(jobs);
   const vals = await Promise.all(keys.map(k => jobs[k]));
@@ -1573,8 +1629,9 @@ async function loadLeague(lk, today, fresh, scoresOnly) {
     if (R.cov) next.inj = R.cov.ok ? mapCovers(R.cov.v, games, id => lk !== 'ncaab' || !next.tv || next.tv.teams.has(id)) : (raw.inj || new Map());
     // Each injured player's numbers (a slow load counts as missing this time and is kept for the next).
     // injReady: the injury report and the players' numbers are in, now or from an earlier load.
+    if (R.bowls) { next.bowls = R.bowls.ok ? R.bowls.v : (raw.bowls || null); next.inj = withBowls(next.inj, next.bowls, games); }
     const rep = R.cov || R.inj;
-    let injReady = !rep || rep.ok || !!raw.injReady;
+    let injReady = (!rep || rep.ok || !!raw.injReady) && (!R.bowls || !!next.bowls || !games.some(g => g.post));
     try { next.injv = await soft(loadInjuryValues(lk, games, next.inj, fresh), 9000); } catch { next.injv = raw.injv || null; if (!raw.injv) injReady = false; }
     next.injReady = injReady;
     if (R.dr) next.dr = R.dr.ok ? R.dr.v : (raw.dr || null);
@@ -3280,7 +3337,7 @@ function foldsHtml(g, col) {
   const w = g.wx;
   const items = [
     m ? ['claude', 'Claude’s take', claudeSub, breakdownInner(g)] : null,
-    ['inj', 'Injuries', `${A} ${outs('away')} out · ${H} ${outs('home')} out`, injuryInner(g)],
+    ['inj', bowlList(g) ? 'Injuries and opt-outs' : 'Injuries', `${A} ${outs('away')} out · ${H} ${outs('home')} out`, injuryInner(g)],
     ['form', 'Recent games', fa && fh ? `${A} ${fa.w}–${fa.l} · ${H} ${fh.w}–${fh.l} in the last 5` : '', formInner(g)],
     m && g.market ? ['bets', 'Every bet and the best prices', g.market.books > 1 ? `${g.market.books} sportsbooks` : '', betInner(g) + linesInner(g)] : null,
     m ? ['how', 'How we got this number', m.proj.pieces.length ? andList(m.proj.pieces.filter(x => x.pts).slice(0, 3).map(x => x.label.toLowerCase())) : '', projInner(g) + winInner(g, col)] : null,
@@ -3444,6 +3501,8 @@ function weatherInner(g) {
 function injuryPanel(g) {
   return `<section class="panel o7"><h3 class="panel-title">Injuries<span class="right">what each one costs his team</span></h3>${injuryInner(g)}</section>`;
 }
+// 6.3: whether either team's list is the bowl one (injuries, opt-outs and transfers).
+const bowlList = g => g.league === 'ncaaf' && ['away', 'home'].some(s => injuriesFor(g, s).some(i => i.snaps != null));
 function injuryInner(g) {
   const L = LEAGUES[g.league];
   const s = S.summaries[gkey(g)];
@@ -3460,7 +3519,7 @@ function injuryInner(g) {
     const reported = !!(S.raw[g.league] && S.raw[g.league].inj);
     return `<div><h4>${logo(t, 20)}${esc(t.abbr)}</h4>${items ? `<ul>${items}</ul>` : `<p class="none">${all.length || reported ? 'No significant injuries.' : 'No injury report for this game.'}</p>`}</div>`;
   };
-  const credit = g.league === 'nba' || g.league === 'nhl' ? ' Player numbers are from Sleeper (ESPN when Sleeper doesn’t have them).' : '';
+  const credit = g.league === 'nba' || g.league === 'nhl' ? ' Player numbers are from Sleeper (ESPN when Sleeper doesn’t have them).' : bowlList(g) ? ' The list is Covers’ for the bowls, updated daily.' : '';
   const loading = !(S.raw[g.league] && S.raw[g.league].inj) && s && s.status === 'loading';
   return loading ? '<div class="sk sk-line"></div><div class="sk sk-line" style="width:70%"></div>' : `<p class="fold-note">The number beside a player is what his absence costs his team in our number.${credit}</p><div class="inj">${col('away')}${col('home')}</div>`;
 }
