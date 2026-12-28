@@ -1,4 +1,4 @@
-# Overlay — source (v6.1.0)
+# Overlay — source (v6.1.1)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -339,3 +339,5 @@ Without them the NBA falls back to the team rating and the NFL to the team ratin
   weather gave NCAAF 5.1 its windy unders. MoneyPuck's expected goals called fewer winners, so they stay a
   comparison; StatsBomb and Football-Data.org are soccer. Also: a spread or total pick now says why on its
   own card (`whyText`).
+  6.1.1 (Dec 28): a wind pick's short reason gives the gusts too ("Wind: 21 mph at kickoff, gusts to 30"), since
+  the number beside the weather icon is ESPN's gusts.
