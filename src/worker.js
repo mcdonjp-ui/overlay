@@ -13,7 +13,7 @@
 
 /*__ASSETS__*/
 
-const VERSION = '6.0.0';
+const VERSION = '6.1.0';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const PROMPT_VERSION = 'p13';
 
@@ -337,7 +337,7 @@ function torvikRatings(url, env) {
   const file = url.searchParams.get('kind') === 'sked' ? 'super_sked' : 'team_results';
   return passthrough(`${torvikBase(env)}/${season}_${file}.json`, 21600, 'application/json; charset=utf-8', BROWSER_INIT);
 }
-// 4.5: the hourly wind forecast at an NFL stadium for a game's day and the next (UTC hours), from
+// 4.5: the hourly wind forecast at a football stadium for a game's day and the next (UTC hours), from
 // Open-Meteo (free, no key, the source the wind rule was tested on). Forecasts update hourly.
 function windForecast(url, env) {
   const lat = url.searchParams.get('lat') || '', lon = url.searchParams.get('lon') || '', date = url.searchParams.get('date') || '';
