@@ -1903,6 +1903,12 @@ function projectionAgrees(m, b) {
 // 6.0: the game's leading pick is who wins; Claude's breakdown is about it. A spread or total play rides along.
 const leadPick = m => (m ? m.best || (isPick(m.sp) ? m.sp : null) || m.tot || null : null);
 const linePlays = m => (m ? [m.sp, m.tot].filter(isPick) : []);
+// 6.2: a game shows one pick on the lists, its most confident; any other stays marked on the game's own page
+// (James). The winner is in the running when it's a play, or a favorite that pays too little to be one; a lean
+// (under 60 in a small game) shows only when the game has no pick at all. A tie goes to who wins.
+const surest = list => list.filter(Boolean).reduce((a, b) => (a && a.conf >= b.conf ? a : b), null);
+const shownOf = (win, lines) => surest([isPick(win) || (win && win.why && win.why.heavy) ? win : null, ...lines]) || win || null;
+const shownPick = m => (m ? shownOf(m.best, linePlays(m)) : null);
 function analysisPacket(g) {
   const m = g.model, L = LEAGUES[g.league], lead = leadPick(m), second = linePlays(m).sort((a, b) => b.conf - a.conf).find(x => x !== lead);
   const H = g.home, A = g.away;
@@ -2015,7 +2021,8 @@ async function heroAnalysis() {
       if (h === g) break;
       g = h;
     }
-    if (g && heroGame() === g) await loadAnalysis(g);
+    const e = heroEntry(); // (Claude writes about who wins, so a spread or total on top doesn't ask for it)
+    if (g && e && e.g === g && e.b === leadPick(g.model)) await loadAnalysis(g);
   } finally { heroBusy = false; }
 }
 
@@ -2835,17 +2842,16 @@ const byDate = (a, b) => Date.parse(a.date) - Date.parse(b.date);
 // 6.0: one of our plays (see model.js PLAY): a big game's winner, a winner scored 60+, or a spread or
 // total scored 55+. Every game shows its scores; only plays are listed here and tracked.
 const isPick = b => !!(b && b.play);
-// Top picks: the big games' winners first (James: the games everyone is watching), then the other
-// winners, then spreads and totals, each by score.
+// Top picks: one pick a game, its most confident (6.2). The big games first (James: the games everyone is
+// watching), then the other winners, then the other spreads and totals, each by score.
 const GRP = { big: 0, rest: 1, line: 2, heavy: 3 };
 function topPicks() {
   const out = [];
   for (const g of allGames()) {
     if (g.state !== 'pre' || !g.model || !(Date.parse(g.date) > Date.now())) continue;
-    const b0 = g.model.best;
-    if (isPick(b0)) out.push({ g, b: b0, grp: isMajor(g) ? 'big' : 'rest' });
-    else if (b0 && b0.price != null && isMajor(g)) out.push({ g, b: b0, grp: 'heavy' }); // every big game has a pick; past -400 it isn't a bet
-    for (const b of linePlays(g.model)) out.push({ g, b, grp: 'line' });
+    const w = g.model.best, big = isMajor(g), heavy = !!(w && !isPick(w) && w.price != null && big); // every big game has a pick; past -400 it isn't a bet
+    const b = surest([isPick(w) || heavy ? w : null, ...linePlays(g.model)]);
+    if (b) out.push({ g, b, grp: b !== w ? (big ? 'big' : 'line') : heavy ? 'heavy' : big ? 'big' : 'rest' });
   }
   return out.sort((x, y) => (GRP[x.grp] - GRP[y.grp]) || (y.b.conf - x.b.conf) || byDate(x.g, y.g));
 }
@@ -2854,7 +2860,8 @@ function topToday() {
   return topPicks().filter(e => { const t = Date.parse(e.g.date); return t >= t0 && t < t1; });
 }
 function topList() { return S.filter.picks === 'all' ? topPicks() : topToday(); } // after the Today / All switch (Today unless set)
-function heroGame() { const e = topList().find(x => x.grp !== 'heavy'); return e ? e.g : null; }
+const heroEntry = () => topList().find(x => x.grp !== 'heavy') || null;
+function heroGame() { const e = heroEntry(); return e ? e.g : null; }
 function renderMain() {
   const main = $('#main');
   if (S.view === 'track') {
@@ -2942,7 +2949,7 @@ function playRow(e, rank) {
     <span class="chev" aria-hidden="true">${IC.chev}</span>
   </article>`;
 }
-function gameRow(g, grouped) {
+function gameRow(g, grouped, only) { // only: the pick to show (college basketball's Top plays lists bets alone)
   const pre = g.state === 'pre', done = g.state === 'post';
   const m = pre ? g.model : null;
   const hs = g.home.score, as = g.away.score;
@@ -2954,18 +2961,15 @@ function gameRow(g, grouped) {
     return `<div class="tm${cls}">${logo(t, 24)}<span class="ab">${t.rank ? `<span class="rank">${t.rank}</span>` : ''}${esc(t.abbr)}</span><span class="nm"><span class="nm-t">${esc(t.short || t.name)}</span>${t.record ? `<span class="rec">${esc(t.record)}</span>` : ''}</span>${right}</div>`;
   };
   let cf, gp;
-  // 6.0: who wins leads, with its score; a spread or total play rides under it.
-  const xtra = (x, extra) => `<div class="pk-x"><span class="sc-n sc-${tierKey(x)}" aria-label="Confidence ${x.conf}">${x.conf}</span><span class="pk-xl">${esc(x.label)}<span class="pr">${esc(fmtPrice(x.price))}</span></span>${extra || ''}</div>`;
   if (pre) {
-    const b = m && m.best, tag = !b ? `<span class="tier tier-none">${g.model ? 'No score' : 'No data'}</span>` : b.conf < 55 ? '<span class="tier tier-plain">Toss-up</span>' : '';
+    const b = only || shownPick(m), tag = !b ? `<span class="tier tier-none">${g.model ? 'No score' : 'No data'}</span>` : b.conf < 55 ? '<span class="tier tier-plain">Toss-up</span>' : '';
     cf = `${dial(b ? b.conf : null, tierKey(b), 46)}${tag}`;
-    gp = b ? `<div class="pk-l">${esc(b.label)}${b.price != null ? `<span class="pr">${esc(fmtPrice(b.price))}</span>` : ''}</div>${trkTag(g)}<div class="why">${reasonText(g, b)}</div>${linePlays(m).map(x => xtra(x)).join('')}`
+    gp = b ? `<div class="pk-l">${esc(b.label)}${b.price != null ? `<span class="pr">${esc(fmtPrice(b.price))}</span>` : ''}</div>${trkTag(g)}<div class="why">${reasonText(g, b)}</div>`
       : `<div class="nopick">${g.model ? 'Our ratings for this game aren’t in yet, so no score.' : g.noModel === 'no-ratings' ? 'Not enough rating data for this matchup.' : 'Projection unavailable.'}</div>${trkTag(g)}`;
   } else {
-    const list = [g.snap, g.snapS, g.snapT].map(x => x && x.best).filter(Boolean), res = x => (g.state === 'post' ? gradePick(x, g.home.score, g.away.score) : null);
-    const [first, ...rest] = list, gr = first && res(first);
+    const first = shownOf(g.snap && g.snap.best, [g.snapS, g.snapT].map(x => x && x.best)), gr = first && g.state === 'post' ? gradePick(first, g.home.score, g.away.score) : null;
     cf = first ? `${dial(first.conf, tierKey(first), 46)}<span class="tier tier-plain">Pregame</span>` : '';
-    gp = first ? `<div class="pk-l">${esc(first.label)}<span class="pr">${esc(fmtPrice(first.price))}</span></div>${gr ? gradeBadge(gr) : g.state === 'in' ? '<span class="why">In progress</span>' : ''}${rest.map(x => xtra(x, res(x) ? gradeBadge(res(x)) : '')).join('')}`
+    gp = first ? `<div class="pk-l">${esc(first.label)}<span class="pr">${esc(fmtPrice(first.price))}</span></div>${gr ? gradeBadge(gr) : g.state === 'in' ? '<span class="why">In progress</span>' : ''}`
       : `<div class="nopick">No pregame pick saved on this device.</div>`;
   }
   return `<article class="row game${done ? ' done' : ''}" role="button" tabindex="0" data-act="open" data-key="${esc(gkey(g))}" aria-label="${esc(`${g.away.name} at ${g.home.name}`)}">
@@ -2995,7 +2999,7 @@ function cbbView() {
     const sorted = plays.slice().sort((a, b) => (best(b).conf - best(a).conf) || byDate(a, b));
     const groups = [[80, 101, '80 and up'], [70, 80, '70s'], [60, 70, '60s'], [50, 60, '50s: big games, spreads and totals']].map(([lo, hi, name]) => {
       const list = sorted.filter(g => best(g).conf >= lo && best(g).conf < hi);
-      return list.length ? `<div class="grp"><h2 class="grp-title"><span>${name}</span><span class="muted">${list.length}</span></h2><div class="board">${list.map(g => gameRow(g, false)).join('')}</div></div>` : '';
+      return list.length ? `<div class="grp"><h2 class="grp-title"><span>${name}</span><span class="muted">${list.length}</span></h2><div class="board">${list.map(g => gameRow(g, false, best(g))).join('')}</div></div>` : '';
     }).join('');
     return `${bannersFor([lk])}<section class="sec">${head}${groups}</section>`;
   }
@@ -3016,14 +3020,15 @@ function leagueView(lk) {
   const filt = S.filter[lk] || (college ? 'focus' : 'all');
   let games = (data && data.games) || [];
   const total = games.length;
-  if (college && filt === 'focus') games = games.filter(g => g.state === 'in' || g.home.rank || g.away.rank || (g.model && (isPick(g.model.best) || linePlays(g.model).length)) || (g.state === 'post' && (g.snap || g.snapT)));
+  // (6.1.2: every big game shows, a bowl priced past -400 too, which isn't counted as a play)
+  if (college && filt === 'focus') games = games.filter(g => g.state === 'in' || g.home.rank || g.away.rank || isMajor(g) || (g.model && (isPick(g.model.best) || linePlays(g.model).length)) || (g.state === 'post' && (g.snap || g.snapT)));
   const groups = new Map();
   for (const g of games) {
     const k = ymd(new Date(g.date));
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(g);
   }
-  const ctrl = college ? `<div class="seg" role="group" aria-label="Filter"><button data-act="filter" data-league="${lk}" data-f="focus" aria-pressed="${filt === 'focus'}">Picks &amp; ranked</button><button data-act="filter" data-league="${lk}" data-f="all" aria-pressed="${filt === 'all'}">All ${total}</button></div>` : '';
+  const ctrl = college ? `<div class="seg" role="group" aria-label="Filter"><button data-act="filter" data-league="${lk}" data-f="focus" aria-pressed="${filt === 'focus'}">Big games &amp; picks</button><button data-act="filter" data-league="${lk}" data-f="all" aria-pressed="${filt === 'all'}">All ${total}</button></div>` : '';
   const head = `<div class="sec-head"><div><h1 class="sec-title">${esc(L.label)}</h1><div class="sec-sub">${L.days > 2 ? 'This week' : 'Today and tomorrow'} · the % beside each team is Overlay’s win chance</div></div>${ctrl}</div>`;
   if (!data) return `<section class="sec">${head}${skeleton(false)}</section>`;
   if (!games.length) return `${bannersFor([lk])}<section class="sec">${head}<div class="empty"><b>No ${esc(L.label)} games in this window</b>${college && filt === 'focus' && total ? 'Switch to “All” to see every game.' : 'Check back later.'}</div></section>`;
@@ -3502,7 +3507,8 @@ function linesInner(g) {
   return out.length ? `<h4 class="fold-h">${stale ? 'Best prices' : 'Best prices right now'}<span class="muted"> · ${esc(right)}</span></h4><div class="lines">${out.map(([k, v, x]) => `<div><span>${esc(k)}</span><span>${esc(v)}${bk(x)}</span></div>`).join('')}</div>` : '';
 }
 function pastPanel(g) {
-  const list = [g.snap, g.snapS, g.snapT].map(x => x && x.best).filter(Boolean);
+  const saved = [g.snap, g.snapS, g.snapT].map(x => x && x.best), lead = shownOf(saved[0], saved.slice(1));
+  const list = saved.filter(b => b && b !== lead); if (lead) list.unshift(lead); // (the one the lists showed comes first)
   if (!list.length) return `<section class="panel o1"><h3 class="panel-title">Pregame pick</h3><p class="note">No pregame pick was saved for this game on this device.</p>${myBetsPast(g)}</section>`;
   const one = (b, big) => { const gr = g.state === 'post' ? gradePick(b, g.home.score, g.away.score) : null; return `<div class="thepick">${dial(b.conf, tierKey(b), big ? 92 : 56)}<div style="min-width:0"><div class="big">${esc(b.label)}</div><div class="sub"><span class="num"><b>${esc(fmtPrice(b.price))}</b></span>${gr ? gradeBadge(gr) : g.state === 'in' ? '<span class="muted">In progress</span>' : ''}</div></div></div>`; };
   return `<section class="panel o1"><h3 class="panel-title">${list.length > 1 ? 'Pregame picks' : 'Pregame pick'}</h3>${list.map((b, i) => one(b, i === 0)).join('')}${myBetsPast(g)}</section>`;
@@ -3592,7 +3598,7 @@ function howPicks() {
   const cb = sportModel('ncaab').line, nb = [84, 147], won = r => `<b>${Math.round(100 * r[0] / r[1])}%</b> of ${r[1].toLocaleString()}`;
   return `<p>Every pick has one number: our <b>confidence</b>, out of 100. It’s about how often a pick like it is right. 50 is a coin flip. 70 is right 7 times in 10.</p>
     <p class="how-ex"><b>Example</b> Rockets to win, 72. If we made 100 picks like that, we’d expect the Rockets’ side to win about 72 of them, and lose 28.</p>
-    <p>Every game shows three: who wins, the spread and the total. They use the same scale, so you can see which bet we’re surest of.</p>
+    <p>Every game gets three: who wins, the spread and the total, all on the same scale. The lists show the one we’re surest of. Open a game to see all three.</p>
     <h4 class="how-h">How often we’re right about who wins</h4>
     <div class="how-tbl-wrap"><table class="how-tbl"><thead><tr><th scope="col"><span class="vh">Sport</span></th><th scope="col">Big games</th><th scope="col">Scored 60+</th><th scope="col">Every game</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="menu-note how-tbl-note">From past games, each one picked using only what was known before it. Hockey is the closest sport: even DraftKings’ favorites win only about 57%.</p>
