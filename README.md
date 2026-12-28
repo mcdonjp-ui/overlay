@@ -1,4 +1,4 @@
-# Overlay — source (v6.2.1)
+# Overlay — source (v6.3.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -353,3 +353,10 @@ Without them the NBA falls back to the team rating and the NFL to the team ratin
   on one line.
   6.2.1 (Dec 28): in a window 900 to 1000 px wide, a matchup of two ranked teams ran into the reason beside it;
   the columns are fixed now, and test/e2e_rows.py checks every list for text over text at six widths.
+  6.3.0 (Dec 28): bowls and playoff games use Covers' bowl tracker (`/api/src/covers?league=ncaaf&kind=bowls`,
+  `parseBowls`, `withBowls`): injuries, opt-outs and transfers with each player's snaps, updated daily. Covers'
+  weekly injury page, the old source, goes stale once the regular season ends (it had Duke's quarterback
+  healthy on the day of the Holiday Bowl). It loads in December and January only. A missing player counts by
+  his snaps: the NFL's 1.07 points for a full-time starter, 5 for the top passer (`cfbBowlValue`). Checked
+  against DraftKings' lines on that day's 18 bowls, in research/NOTES_6.0.md. A player hurt late in the season
+  is "Likely out" (75%), one who's transferring counts 90%.
