@@ -1,4 +1,4 @@
-# Overlay — source (v5.4.3)
+# Overlay — source (v6.0.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -12,11 +12,11 @@ when it's ready; branches don't deploy.
 
 | Path | What it is |
 |---|---|
-| `src/worker.js` | The Worker: sign-in, API routes (ESPN, The Odds API, and passthroughs for Bart Torvik, MoneyPuck, DRatings, TeamRankings and nflverse), Claude breakdowns, the D1 pick tracker, and serving the page |
-| `src/client/ratings.js` | Overlay's own ratings: college basketball adjusted efficiency and tempo from every Division I score (Torvik's season game file), and NFL opponent-adjusted scoring margins |
+| `src/worker.js` | The Worker: sign-in, API routes (ESPN, The Odds API, and passthroughs for Bart Torvik, MoneyPuck, DRatings, TeamRankings, nflverse and Sleeper), Claude breakdowns, the D1 pick tracker, and serving the page |
+| `src/client/ratings.js` | Overlay's own ratings: every team's results this season, opponent- and home-adjusted, with each sport's luck taken out; NBA players and lineups, NFL quarterbacks and NHL goalies from their own game-by-game stats |
 | `src/client/injuries.js` | Injuries player by player: each injured player's value over a replacement (ESPN player numbers, nflverse snap counts, college season leaders), times his share of games played, times the chance he misses |
-| `src/client/model.js` | The shared model core: weighted blend of each sport's sources, market blend, pricing every bet, and the 4.0 pick rules (our number against DraftKings' spread, then market patterns) |
-| `src/client/models/*.js` | One model per sport, each with its own version, source weights, tested pick rules (with their records) and patterns |
+| `src/client/model.js` | The shared core: DraftKings' lines, the 60/40 mix of our chance and their price, and the three scores for every game (`scorePicks`: who wins, the spread, the total) |
+| `src/client/models/*.js` | One winner model per sport, each with its own version, inputs, weights and test record |
 | `research/` | The backtest harness used to test sources and rules against past DraftKings lines (runs in the browser on the live site) |
 | `src/client/app.js` | The page: loading data, the tracker, all of the UI |
 | `src/client/app.css`, `index.html`, `boot.js` | Page styles, HTML shell and boot loader |
@@ -37,7 +37,7 @@ node build.mjs          # writes dist/worker.js
 ```
 node test/model.test.mjs                     # model checks, no server needed
 
-python3 test/mock_upstream.py &              # fake ESPN / odds / Claude / Torvik / MoneyPuck / DRatings / TeamRankings / nflverse on :9911
+python3 test/mock_upstream.py &              # fake ESPN / odds / Claude / Torvik / MoneyPuck / DRatings / TeamRankings / nflverse / Sleeper on :9911
 node test/run_local.mjs 8787 full &          # the Worker, locally, against the mock
 node test/run_local.mjs 8788 nosecrets &     # second copy with no secrets (setup-page test)
 node test/track_api.mjs                      # tracker API checks
@@ -63,7 +63,57 @@ never go in the repo; they stay in Cloudflare (Settings → Variables and Secret
 Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 IDs in
 `wrangler.toml`, and its own secrets.
 
-## How picks work (4.0.0)
+## How picks work (6.0.0)
+
+One score a pick, from 50 to 99: about how many times in 100 a pick like it is right. No stars, no separate
+confidence, no rules or patterns. Every game page opens with three of them on the same scale: who wins, the
+spread and the total (app.js `scoreCards`, model.js `scorePicks`).
+
+**Who wins.** Each sport has its own model (`models/*.js`: `project()` returns `win.z`, the log-odds that
+the home team wins, with the pieces it's made of):
+
+| Sport | Built from | Right, all games | Big games | Scored 60+ |
+|---|---|---|---|---|
+| NFL 4.0 | tonight's quarterbacks by their passing game by game (Sleeper), each team's margins with its quarterback taken out, other injuries, home field | 66.1% of 3,596 | same | 71.6% |
+| NBA 5.0 | every player's stats and minutes game by game (Sleeper) for the lineup playing tonight, what the team's results say beyond its players (shooting luck out), home court | 69.6% of 2,601 | 66.3% of 609 | 74.0% |
+| NHL 5.0 | luck-free goal margins, tonight's starting goalies, missing skaters by their scoring (Sleeper), a second game in two nights, home ice | 59.4% of 2,821 | 62.2% of 238 | 65.0% |
+| NCAAB 8.0 | our own efficiency ratings from every box score and TeamRankings, injuries, home court | 72.1% of 5,253 | 68.8% of 840 | 78.0% |
+| NCAAF 5.0 | our own ratings from every FBS game and TeamRankings, injuries, home field | 72.4% of 1,374 | 70.8% of 664 | 77.4% |
+
+The final chance is 60% ours and 40% DraftKings' price without its cut (in log-odds), which beat either one
+alone in every sport. Fitted only on games before each one tested; the scores are honest (a 65 wins about
+65% of the time). The projected score is the same mix, so it always agrees with who we say wins. Research:
+`research/bt_win*.js`, `research/bt_nfl_win.mjs`; every number is in `research/NOTES_6.0.md`.
+
+**Being right isn't profit.** At prices of -400 or better, a flat bet on every winner returned NFL -2.6%,
+NBA -1.6%, NHL -5.6%, NCAAB -5.8% and NCAAF about -3%: DraftKings' cut, since favorites pay less. Settings
+says so in plain words.
+
+**The spread and the total.** How far our number is from DraftKings', turned into a chance by what such gaps
+did in tests (`spreadZ`, `totalZ`). They were worth something against an early line and nothing by game time,
+so the chance fades from full at 12 hours out to none at 2 (`freshness`), and by half once the line has moved
+a point. Scored 55+ against the opening line, on seasons they weren't fitted on: college basketball spreads
+300-206 and totals 357-265, NBA totals 84-63. Football spreads never beat the line, so they sit at 50-52;
+the NFL total has one thing that did (9+ mph of wind: unders). Hockey's puck line and total are mostly
+DraftKings' own price.
+
+**Which ones are our plays** (listed on Top picks, tracked at one unit): the winner of every big game
+(`isMajor`: every NFL game, every bowl and playoff game, national TV, ranked college matchups), any other
+winner scored 60+, and spreads or totals scored 55+. A winner priced past -400 is shown but isn't a play:
+it pays pennies and would pad the record; on Top picks the big games like that have their own group at the end.
+
+**When they count.** Who wins is a forecast: it moves with injuries, starters and lines, and the last one
+before the game is graded (tracker tier `win`, id `m:<league>:<event>`; a newer pre-game send replaces it,
+and it's taken back if it stops being a play). A spread or total is saved at the line it first showed up with
+(tier `line`, ids `...:spread` and `...:total`). The tracker shows how often we're right (goal: 60%) and
+whether each score band comes through as often as it says. Picks from before 6.0 keep their stars under
+Earlier models.
+
+**Player data.** Sleeper's weekly files (`/api/src/sleeper?kind=week`) have every player's line in every game;
+finished weeks are kept in the browser's CacheStorage (`Big` in app.js), so only the current week reloads.
+Without them the NBA falls back to the team rating and the NFL to the team ratings.
+
+## Earlier versions
 
 - Each sport blends its sources, weighted by how well they predicted past games. College basketball
   (7.1) and college football (4.0) are 80% Overlay's own ratings and 20% TeamRankings; the NFL's
@@ -278,5 +328,4 @@ Your own copy (a different Cloudflare account) needs its own `name`, KV and D1 I
   5.4.3 (Dec 28): the fantasy adds and drops are gone (James has no use for them): off the NFL game
   pages, out of Claude's packet (fantasyBuzz) and prompt (p12), and the worker's kind=trending route is
   removed. Sleeper stays for its player stats.
-- Picks lock at the line and price they first appear with and win or lose there. The tracker keeps
-  DraftKings' closing line beside each pick and shows how often the line moved toward it.
+  6.0.0 (Dec 28): one score, a winner model for every sport, and three scores on every game page (above).
