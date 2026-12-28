@@ -13,9 +13,9 @@
 
 /*__ASSETS__*/
 
-const VERSION = '5.4.3';
+const VERSION = '6.0.0';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
-const PROMPT_VERSION = 'p12';
+const PROMPT_VERSION = 'p13';
 
 const LEAGUES = {
   nfl:   { espn: 'football/nfl',                       odds: 'americanfootball_nfl' },
@@ -306,14 +306,20 @@ async function passthrough(u, maxAge, type = 'application/json; charset=utf-8', 
 // ------------------------------------------------------------------ Sleeper (5.3)
 // Sleeper's free player stats (no account or key): every player's season numbers with his injury
 // status, one file a sport (kind=stats; the NFL's only for quarterbacks, backs and receivers). Streamed
-// through unparsed, so the page's browser cache keeps it (6 hours). 5.4.3: the fantasy adds and drops
-// (kind=trending) are gone.
+// through unparsed, so the page's browser cache keeps it (6 hours). 6.0: kind=week is every player's line
+// in every game of one week, which the NBA's lineups and the NFL's quarterbacks are built from.
 const sleeperBase = env => base(env, 'SLEEPER_BASE', 'https://api.sleeper.com');
 function sleeperData(url, env) {
   const sport = url.searchParams.get('sport'), kind = url.searchParams.get('kind');
   if (!['nfl', 'nba', 'nhl'].includes(sport)) return json({ error: 'bad_request' }, 400);
   const season = url.searchParams.get('season') || '';
-  if (kind !== 'stats' || !/^20\d\d$/.test(season)) return json({ error: 'bad_request' }, 400);
+  if (!/^20\d\d$/.test(season)) return json({ error: 'bad_request' }, 400);
+  if (kind === 'week') { // 6.0: every player's line in every game of one week (the NFL's quarterbacks only)
+    const wk = Number(url.searchParams.get('week'));
+    if (!(Number.isInteger(wk) && wk >= 1 && wk <= 30)) return json({ error: 'bad_request' }, 400);
+    return passthrough(`${sleeperBase(env)}/stats/${sport}/${season}/${wk}?season_type=regular${sport === 'nfl' ? '&position[]=QB' : ''}`, 1800);
+  }
+  if (kind !== 'stats') return json({ error: 'bad_request' }, 400);
   const pos = sport === 'nfl' ? '&position[]=QB&position[]=RB&position[]=WR&position[]=TE' : '';
   return passthrough(`${sleeperBase(env)}/stats/${sport}/${season}?season_type=regular${pos}`, 21600);
 }
@@ -591,18 +597,18 @@ function oddsResponse(rec, state, note) {
 }
 
 // ------------------------------------------------------------------ Claude breakdowns (cached)
-// 5.4 (p9-p11): a preview for someone about to watch the game. The page around it already shows every
+// 5.4 (p9-p13): a preview for someone about to watch the game. The page around it already shows every
 // number, so the write-up tells the story in plain words: how the game should go, who to watch, what
 // to look for, and what has to happen for the pick. Players come only from the packet (current data).
 const SYSTEM_PROMPT = [
   "You write the short game previews on Overlay, a private sports-picks site, for a fan who is about to watch the game. The page around your preview already shows every number (win chances, ratings, records, injuries and what they cost), so your job is what the numbers can't show: how this game should look on TV, told in plain everyday words, like a friend on the couch who follows both teams.",
-  "You get one game as JSON: Overlay's pick (pick.means says what has to happen in the game) and why it was made, Overlay's projected score and win chances, each team's key players (keyPlayers: season leaders or top scorers from current data, and the starting goalies in hockey), injuries, recent results, weather, pace and ESPN's predictor.",
+  "You get one game as JSON: who Overlay picks to win (pick.sure says how sure it is: very, fairly, a little, or close to a coin flip) and why, Overlay's projected score, each team's key players (keyPlayers: season leaders or top scorers from current data, and the starting goalies in hockey), tonight's quarterbacks in the NFL, injuries, recent results, weather, pace and ESPN's predictor.",
   'Rules:',
-  '- Use only the data given. Name only players who appear in it (keyPlayers, injuries); rosters change, and the data is current. Never invent stats, injuries, streaks, matchups, quotes or news.',
+  '- Use only the data given. Name only players who appear in it (keyPlayers, quarterbacks, injuries); rosters change, and the data is current. Never invent stats, injuries, streaks, matchups, quotes or news.',
   "- keyPlayers says what each team's list is (who): in the NBA and NHL, the top scorers who aren't ruled out, so a missing star won't be on it and the top name isn't always the team's leading scorer; elsewhere, the team's season leaders. Describe players by what the data says, never as tonight's starter unless the data says so. A player listed out in injuries won't play; say what his absence changes.",
   "- The pick is fixed. Show how it happens in the game, in your own words (\"means\" is a guide, not a phrase to copy): \"Houston wins, and it shouldn't be close\", \"Clemson wins, but Le Moyne hangs around\", \"neither offense gets going\". Don't overrule it.",
-  "- If projectionAgrees is false, say plainly that this one is closer than it looks, then what in this game makes the pick happen.",
-  '- If secondPick is given, Overlay also picks that; mention it in one short clause at most, in game terms.',
+  "- Match how sure pick.sure is. Close to a coin flip: say it could go either way, then what might tip it. A little: they should win, but it's close. Very: say so plainly.",
+  '- If secondPick is given (a margin or a combined score), mention it in one short clause at most, in game terms.',
   '- Talk like a fan, not an analyst: short sentences, everyday words, the teams\' short names. No jargon: no efficiency, possessions, metrics, ratings, projections, models, sample sizes, regression, variance, "expected", "per 100", EPA, DVOA or xG. Say fast or slow, not pace numbers.',
   "- Go light on numbers: three at most in the whole preview, and only ones a viewer cares about (a star's points a game, a final score). No percentages, no records of past picks, nothing about testing, sources or how Overlay works.",
   '- No betting language at all: no odds, prices, lines, spreads, juice, edge, value, units, sportsbooks, "the market", "the number", "ATS", "bet", "play", "lay", "fade", "lock", "cover", "hammer", "sharp", "the over" or "the under".',
@@ -748,7 +754,9 @@ function parseBreakdown(j) {
 // DraftKings' current lines, and the final ones when it grades, so each pick keeps the closing
 // line beside the one it was locked at (did the line move toward the pick?).
 // Passes (from before 4.0.0) were logged at 0u: a record of their own, never units or ROI.
-const TIER_UNITS = { strong: 2, solid: 1, lean: 0.5, pass: 0 };
+// 6.0: 'win' (who wins; follows the news until the game starts) and 'line' (a spread or total, kept at the
+// line it was first sent with), one unit each. The star levels are from before it.
+const TIER_UNITS = { win: 1, line: 1, strong: 2, solid: 1, lean: 0.5, pass: 0 };
 const T_SIDES = { ml: ['home', 'away'], spread: ['home', 'away'], total: ['over', 'under'] };
 const TRACK_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS picks (
@@ -802,15 +810,16 @@ function cleanPick(p, src) {
   else if (line == null || Math.abs(line) > 400 || (market === 'total' && line <= 0)) return null;
   const slate = String(p.slate || '');
   if (!/^\d{8}$/.test(slate)) return null;
-  const tier = ['strong', 'solid', 'lean', 'pass'].includes(p.tier) ? p.tier : null;
+  const tier = ['win', 'line', 'strong', 'solid', 'lean', 'pass'].includes(p.tier) ? p.tier : null;
   let units;
   if (src === 'model') { units = TIER_UNITS[tier]; if (units == null || (tier === 'pass' && !(numOr(p.edge) > 0))) return null; }
   else if (src === 'call') units = 1; // 5.0: Overlay's call on a big game, counted at one unit
   else { units = numOr(p.units, TIER_UNITS[tier] || 1); if (!(units > 0 && units <= 100)) return null; }
   const conf = numOr(p.conf);
   return {
-    // 5.1: a game can have two of Overlay's picks, the side (m:<league>:<event>) and the total (…:total).
-    id: src === 'model' ? `m:${league}:${event}${market === 'total' ? ':total' : ''}` : src === 'call' ? `c:${league}:${event}` : `u:${league}:${event}:${market}:${side}`,
+    // A game can have three of Overlay's picks: who wins (m:<league>:<event>), the spread (…:spread, 6.0) and
+    // the total (…:total). Before 6.0 a spread pick had the plain id.
+    id: src === 'model' ? `m:${league}:${event}${market === 'total' ? ':total' : market === 'spread' && tier === 'line' ? ':spread' : ''}` : src === 'call' ? `c:${league}:${event}` : `u:${league}:${event}:${market}:${side}`,
     league, event, start: Math.round(start), slate,
     home: clipS(p.home, 12) || 'HOME', away: clipS(p.away, 12) || 'AWAY',
     homeName: clipS(p.homeName, 60), awayName: clipS(p.awayName, 60),
@@ -849,7 +858,8 @@ const SQL_UPSERT_MODEL = `INSERT INTO picks (${PICK_COLS}, model_v, why)
     model_p = excluded.model_p, edge = excluded.edge, active = 1, asof_ts = excluded.asof_ts, created_ts = excluded.created_ts,
     model_v = excluded.model_v, why = excluded.why, close_line = NULL, close_price = NULL, close_ts = NULL
   WHERE picks.result IS NULL AND excluded.asof_ts >= picks.asof_ts
-    AND (picks.active = 0 OR picks.tier IS NULL OR picks.tier = 'pass' OR COALESCE(picks.model_v, '') <> COALESCE(excluded.model_v, ''))`;
+    AND (picks.active = 0 OR picks.tier IS NULL OR picks.tier = 'pass' OR COALESCE(picks.model_v, '') <> COALESCE(excluded.model_v, '')
+      OR (picks.tier = 'win' AND excluded.tier = 'win' AND excluded.asof_ts > picks.asof_ts))`; // 6.0: who wins is a forecast; the last one before the start counts
 // 5.0: Overlay's calls on big games. Unlike picks, a call follows the line until the game starts:
 // the newest one a page sends before kickoff is the one graded.
 const SQL_UPSERT_CALL = `INSERT INTO picks (${PICK_COLS}, model_v, why)
@@ -863,8 +873,9 @@ const SQL_UPSERT_CALL = `INSERT INTO picks (${PICK_COLS}, model_v, why)
 // A game the current model version doesn't pick: an older version's pick for it is retired
 // before the game (4.0.0's switch; picks from the current version are never withdrawn).
 const SQL_RETIRE = `UPDATE picks SET active = 0
-  FROM (SELECT ${JX('id')} AS id, ${JX('mv')} AS mv FROM json_each(?1)) AS r
-  WHERE picks.id = r.id AND picks.src = 'model' AND picks.result IS NULL AND picks.start_ts > ?2 AND COALESCE(picks.model_v, '') <> r.mv`;
+  FROM (SELECT ${JX('id')} AS id, ${JX('mv')} AS mv, ${JX('drop')} AS dropped FROM json_each(?1)) AS r
+  WHERE picks.id = r.id AND picks.src = 'model' AND picks.result IS NULL AND picks.start_ts > ?2
+    AND (COALESCE(picks.model_v, '') <> r.mv OR (r.dropped = 1 AND picks.tier = 'win'))`; // 6.0: or a winner that's no longer a play
 // The line and price for a pick's own bet, from a set of DraftKings lines (c): sh = home spread,
 // shp / sap = home / away spread prices, tl = total, top / tup = over / under prices, mh / ma = moneylines.
 const CLOSE_LINE = `CASE picks.market WHEN 'spread' THEN (CASE picks.side WHEN 'home' THEN c.sh ELSE -c.sh END) WHEN 'total' THEN c.tl ELSE NULL END`;
@@ -876,11 +887,11 @@ const CLOSE_SRC = k => `SELECT ${JX('id')} AS id, ${JX(`${k}.sh`)} AS sh, ${JX(`
 // Before the game: the newest line any page has seen.
 const SQL_CLOSE = `UPDATE picks SET close_line = ${CLOSE_LINE}, close_price = ${CLOSE_PRICE}, close_ts = c.asof
   FROM (${CLOSE_SRC('l')}) AS c
-  WHERE picks.id IN (c.id, c.id || ':total') AND picks.src = 'model' AND picks.result IS NULL AND c.asof <= picks.start_ts AND c.asof >= COALESCE(picks.close_ts, 0) AND ${CLOSE_OK}`;
+  WHERE picks.id IN (c.id, c.id || ':total', c.id || ':spread') AND picks.src = 'model' AND picks.result IS NULL AND c.asof <= picks.start_ts AND c.asof >= COALESCE(picks.close_ts, 0) AND ${CLOSE_OK}`;
 // At grading: DraftKings' own closing line from ESPN's final, when it has one.
 const SQL_CLOSE_FINAL = `UPDATE picks SET close_line = ${CLOSE_LINE}, close_price = ${CLOSE_PRICE}, close_ts = picks.start_ts
   FROM (${CLOSE_SRC('cl')}) AS c
-  WHERE picks.id IN (c.id, c.id || ':total') AND picks.src = 'model' AND ${CLOSE_OK}`;
+  WHERE picks.id IN (c.id, c.id || ':total', c.id || ':spread') AND picks.src = 'model' AND ${CLOSE_OK}`;
 const SQL_GRADE = `UPDATE picks SET result = g.r, home_score = g.hs, away_score = g.aw, graded_ts = ?2,
     net = CASE g.r WHEN 'won' THEN ROUND(units * (CASE WHEN price > 0 THEN price / 100.0 ELSE 100.0 / -price END), 4)
                    WHEN 'lost' THEN -units ELSE 0 END
@@ -986,13 +997,17 @@ async function track(request, url, env, ctx) {
       db.prepare(`SELECT MIN(created_ts) AS first, COUNT(*) AS n FROM picks WHERE src = ?1 AND active = 1${MV}`).bind(...(set ? args : [src])),
       // Each sport model's own record; picks from before 3.0.0 are "<league> old".
       q(`SELECT COALESCE(model_v, league || ' old') AS k, ${AGG} FROM picks WHERE ${W} GROUP BY k`),
-      // How often the line moved toward the pick after it was locked (graded picks with a closing line).
-      q(`SELECT ${CLV_AGG} FROM picks WHERE ${W} AND units > 0 AND result IS NOT NULL AND (close_line IS NOT NULL OR (market = 'ml' AND close_price IS NOT NULL))`),
+      // How often the line moved toward the pick after it was locked (graded picks with a closing line;
+      // 6.0: not who wins, which follows the line until the game starts).
+      q(`SELECT ${CLV_AGG} FROM picks WHERE ${W} AND units > 0 AND result IS NOT NULL AND (tier IS NULL OR tier <> 'win') AND (close_line IS NOT NULL OR (market = 'ml' AND close_price IS NOT NULL))`),
+      // 6.0: by score, and what those scores said on average (does a 65 win 65% of the time?). Only picks with one score.
+      q(`SELECT CASE WHEN conf >= 80 THEN '80' WHEN conf >= 70 THEN '70' WHEN conf >= 60 THEN '60' ELSE '50' END AS k, AVG(CASE WHEN result IN ('won', 'lost') THEN conf END) AS said, ${AGG}
+        FROM picks WHERE ${W} AND conf IS NOT NULL AND (src <> 'model' OR tier IN ('win', 'line')) GROUP BY k`),
     ]);
     const rows = i => (res[i] && res[i].results) || [];
     return json({ src, days, since, set, mv, summary: rows(0)[0] || {}, tiers: rows(1), leagues: rows(2), markets: rows(3), daily: rows(4),
       graded: rows(5), pending: rows(6), first: (rows(7)[0] || {}).first || null, total: (rows(7)[0] || {}).n || 0, models: rows(8),
-      clv: rows(9)[0] || {}, at: now });
+      clv: rows(9)[0] || {}, scores: rows(10), at: now });
   }
   if (p === '/api/track/open' && m === 'GET') {
     const res = await db.batch([
@@ -1019,9 +1034,9 @@ async function track(request, url, env, ctx) {
     const lines = (Array.isArray(body.lines) ? body.lines : []).slice(0, 600).map(x => cleanLines(x, 'l')).filter(x => x && x.asof <= now + 60000);
     const calls = (Array.isArray(body.calls) ? body.calls : []).slice(0, 600).map(x => cleanPick(x, 'call'))
       .filter(x => x && x.asof <= x.start + 300000 && x.asof <= now + 60000);
-    const retire = (Array.isArray(body.retire) ? body.retire : []).slice(0, 600)
-      .map(x => ({ id: String((x && x.id) || ''), mv: String((x && x.mv) || '') }))
-      .filter(x => /^m:[a-z]+:\d{1,16}(:total)?$/.test(x.id) && /^[a-z]{2,6} \d{1,2}\.\d{1,2}$/.test(x.mv));
+    const retire = (Array.isArray(body.retire) ? body.retire : []).slice(0, 1500)
+      .map(x => ({ id: String((x && x.id) || ''), mv: String((x && x.mv) || ''), drop: x && x.drop ? 1 : 0 }))
+      .filter(x => /^m:[a-z]+:\d{1,16}(:total|:spread)?$/.test(x.id) && /^[a-z]{2,6} \d{1,2}\.\d{1,2}$/.test(x.mv));
     const stmts = [];
     if (retire.length) stmts.push(db.prepare(SQL_RETIRE).bind(JSON.stringify(retire), now));
     if (picks.length) stmts.push(db.prepare(SQL_UPSERT_MODEL).bind(JSON.stringify(picks), now));
@@ -1034,10 +1049,10 @@ async function track(request, url, env, ctx) {
     const grades = (Array.isArray(body.grades) ? body.grades : []).slice(0, 600).map(g => ({
       id: String((g && g.id) || ''), r: String((g && g.r) || ''),
       hs: numOr(g && g.hs) == null ? null : Math.round(numOr(g.hs)), as: numOr(g && g.as) == null ? null : Math.round(numOr(g.as)),
-    })).filter(g => /^[muc]:[a-z]+:\d{1,16}(:total|:[a-z]+:[a-z]+)?$/.test(g.id) && ['won', 'lost', 'push', 'void'].includes(g.r) && (g.r === 'void' || (g.hs != null && g.as != null)));
+    })).filter(g => /^[muc]:[a-z]+:\d{1,16}(:total|:spread|:[a-z]+:[a-z]+)?$/.test(g.id) && ['won', 'lost', 'push', 'void'].includes(g.r) && (g.r === 'void' || (g.hs != null && g.as != null)));
     if (grades.length) await db.prepare(SQL_GRADE).bind(JSON.stringify(grades), now).run();
     // DraftKings' closing lines from the finals, for the closing-line record.
-    const closes = (Array.isArray(body.grades) ? body.grades : []).slice(0, 600).map(x => cleanLines(x && x.cl ? { id: String(x.id || '').replace(/:total$/, ''), asof: now, cl: x.cl } : null, 'cl')).filter(Boolean);
+    const closes = (Array.isArray(body.grades) ? body.grades : []).slice(0, 600).map(x => cleanLines(x && x.cl ? { id: String(x.id || '').replace(/:(total|spread)$/, ''), asof: now, cl: x.cl } : null, 'cl')).filter(Boolean);
     if (closes.length) await db.prepare(SQL_CLOSE_FINAL).bind(JSON.stringify(closes)).run();
     // Combo picks graded from final scores (only picks not already graded).
     let legs = 0;
