@@ -1,32 +1,11 @@
-// NHL model 4.0 (back in 5.2.1, Dec 27, 2026). The projection is 80% Overlay's own rating (ratings.js,
-// solveNhl): every team's goal margins this season, adjusted for the opponent and home ice, from half
-// of last season's, with hot and cold shooting and goaltending taken out (each goal against the shots
-// that made it). The other 20% is MoneyPuck expected goals, actual goals for and against, and
-// DRatings' game projection (which accounts for the expected goalies). The totals come from those three.
-// Injuries to top scorers move the numbers; DRatings already has its own lineup.
-// 5.2.1: every version replayed on the same games (research/bt_versions.js, Nov 15 on in 2025-26 and
-// 2026-27, the moneyline at DraftKings' prices, the site's bet sizes): 4.0, favorites only, made money
-// at both prices (+2.4 units at the opening prices, +6.0 at the closing ones); 4.1's ★ picks on any edge
-// lost (-5.9 / -12.8) and 4.2's goalies didn't save them (-8.6 / -7.2). With the goalies the favorite
-// rule did the same (1 unit a pick: +1.2 / +15.9 vs +4.7 / +12.0 without), so 4.0 runs as it was, its
-// favorites rated ★★ like the favorite rule is today. The starters still show on the game page.
-// 4.2 (Dec 26): tonight's starting goalies (ESPN lists the expected, then confirmed, starter). Each goalie's
-// goals per shot this season (plus half of last season's, NHL_GOALIE_PRIOR, pulled toward the league's
-// by 3,000 shots) against his own team's goaltending, times the league's shots a game, moves Overlay's
-// margin (ratings.js nhlGoalieAdj). In research/bt_fix.js our win chances got more accurate in both
-// seasons (log loss 0.6810 -> 0.6795 in 2025-26, better than DraftKings' closing 0.6807; 0.6758 ->
-// 0.6754 in 2026-27), and the ★★ favorite rule found more winners at the closing prices (37-20 -> 45-23
-// and 15-4 -> 19-5, about the same profit a pick). Against the opening prices it did no better, so it
-// counts most once the starters are confirmed.
-// Stars, on the moneyline (research/bt_nhl.js):
-//   ★ when our win chance and the outside sources' both beat DraftKings' (without its margin) on the
-//   same team, favorites or underdogs up to +150 (the gap to the price alone was about even: +3% in
-//   2025-26, -8% in 2026-27).
-//   ★★ a favorite (−120 to −300) whose win chance by our rating is 4+ points higher than DraftKings':
-//   34-21 at DraftKings' opening prices (about $4.80 profit per $100; 38-19 at the closing prices),
-//   late November 2025 to mid-December 2026. With plain goals instead of the luck-free rating it lost.
-//   Too short a record for ★★★.
-// Totals: no picks. Nothing beat the NHL's totals (plain or luck-free), the puck line, or rest.
+// NHL model 5.0 (Dec 28, 2026; 6.0): who wins.
+//   Overlay's own team rating (goal margins with shooting and goalie luck taken out, recent games counting
+//   more; ratings.js solveNhl), tonight's starting goalies, a team playing its second game in two nights,
+//   and missing skaters by what they score (Sleeper). 60% of the final chance is ours, 40% DraftKings' price.
+//   Tested on 2,821 games, 2024-25 to Dec 27, 2026, fitted on earlier games only (research/bt_win.js,
+//   bt_win_nhl.js): 59.4% of winners, 62.2% on national TV (238 games). Hockey is the closest sport:
+//   DraftKings' own favorites won 57% over the same stretch. Skaters' scoring added nothing beyond who's
+//   missing. The puck line and total chances are mostly DraftKings' own (75%), since nothing beat them.
 import { registerModel } from '../model.js';
 import { NHL_RATE } from '../ratings.js';
 
@@ -54,21 +33,10 @@ export const NHL_GOALIE_PRIOR = { season: 2026, g: {
   5188581: [24, 189], 4565259: [19, 189], 3042069: [15, 121], 3067862: [7, 118], 5104602: [8, 101] } };
 
 registerModel({
-  league: 'nhl', version: '4.0', label: 'NHL model',
-  sources: ['Overlay ratings', 'MoneyPuck xG', 'Goals for and against', 'DRatings'],
-  stars: {
-    // 4.0: a favorite (−120 to −300) our win chance beats by 4+ points, nothing else
-    side(c) {
-      if (!c || c.market !== 'ml') return null;
-      const fav = c.isFav && c.price >= -300 && c.price <= -120 && c.gap >= 0.04;
-      return fav ? { n: 2, pattern: 'mlFav', rec: [46, 27], roi: 0.064, about: "at DraftKings' opening prices, Nov 2025 to Dec 2026" } : null;
-    },
-  },
-  // How picks (5.1): what earns ★★, with the test record.
-  how: [
-    { bet: 'Moneyline', note: 'favorites only', two: 'favorites (−120 to −300) we like by 4+ points of win chance', rec2: [46, 27] },
-  ],
-  angles: [],
+  league: 'nhl', version: '5.0', label: 'NHL model', K: 1.444,
+  sources: ['MoneyPuck xG', 'Goals for and against', 'DRatings'],
+  inputs: ['each team’s results with shooting and goalie luck taken out', 'tonight’s starting goalies', 'missing players, by what they score (Sleeper)', 'a second game in two nights', 'home ice'],
+  tests: { all: [1676, 2821], big: [148, 238], hi: [724, 1114], since: 'since 2024' },
   project(I, { L, hfa, injH, injA }) {
     const parts = [];
     const O = I.overlay, haveO = !!(O && Number.isFinite(O.home) && Number.isFinite(O.away));
@@ -85,9 +53,14 @@ registerModel({
       parts.push({ key: 'dr', label: 'DRatings', margin: I.dr.homePts - I.dr.awayPts, total: I.dr.homePts + I.dr.awayPts, w });
     }
     if (haveO) parts.push({ key: 'overlay', label: 'Overlay ratings', margin: O.home - O.away + (hfa ? NHL_RATE.hca : 0) + injH - injA, w: 8 });
-    // The tested pick needs Overlay's rating; without it there's no pick. Tonight's starting goalies
-    // are shown on the game page, not counted (5.2.1).
-    const st = haveO && O.goalie ? { home: O.goalie.home, away: O.goalie.away } : null;
-    return { parts, pickable: haveO, starters: st };
+    // 6.0: the team rating, tonight's starting goalies, a second game in two nights, and missing skaters
+    // by their scoring (Sleeper). Injured goalies aren't counted twice: the starters already say it.
+    if (!haveO) return { parts, pickable: false };
+    const home = I.neutral ? 0 : 1, K = 1.444, gk = O.goalie ? O.goalie.adj : 0, rest = (O.b2b ? (O.b2b.away ? 1 : 0) - (O.b2b.home ? 1 : 0) : 0);
+    const io = (I.injuries?.home?.adjNoG ?? injH) - (I.injuries?.away?.adjNoG ?? injA);
+    const team = 0.8416 * (O.home - O.away), hm = home * (0.8416 * NHL_RATE.hca + 0.049), g = 0.7693 * gk, r = 0.3058 * rest, miss = 1.1409 * io;
+    return { parts, starters: O.goalie ? { home: O.goalie.home, away: O.goalie.away } : null, win: { z: team + hm + g + r + miss, pieces: [
+      { key: 'team', label: 'Team results', pts: K * team }, { key: 'goalie', label: 'Starting goalies', pts: K * g }, { key: 'missing', label: 'Missing players', pts: K * miss },
+      { key: 'rest', label: 'Rest', pts: K * r }, { key: 'home', label: 'Home ice', pts: K * hm }] } };
   },
 });
