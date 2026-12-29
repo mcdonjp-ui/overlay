@@ -88,6 +88,8 @@ NCAAB = {t['abbr']: t for t in [
     T(294, 'JAX', 'Jacksonville', 'Dolphins', '004f40', 'ffffff', -4.0),
     T(2, 'AUB', 'Auburn', 'Tigers', '0c2340', 'f26522', 16.0, rank=10),
     T(2390, 'MIA', 'Miami', 'Hurricanes', 'f47321', '005030', 6.0),
+    T(183, 'SYR', 'Syracuse', 'Orange', 'f76900', '000e54', 12.6),
+    T(52, 'FSU', 'Florida State', 'Seminoles', '782f40', 'ceb888', 9.0),
 ]}
 NCAAF = {t['abbr']: t for t in [
     T(194, 'OSU', 'Ohio State', 'Buckeyes', 'bb0000', '666666', 28.7, rank=2, leaders=[('passingLeader', 'Julian Sayin', 'QB'), ('rushingLeader', 'Bo Jackson', 'RB')]),
@@ -177,6 +179,7 @@ game('ncaaf', 'OU', 'FLA', at(3, 15, 0), venue='Ben Hill Griffin Stadium', city=
 game('ncaaf', 'ALA', 'LSU', at(3, 18, 30), venue='Tiger Stadium', city='Baton Rouge, LA', indoor=False, bc='ABC', offset=2.0, wx=dict(temperature=70, highTemperature=72, lowTemperature=66, gust=7, precipitation=10, conditionId='35'))
 game('ncaaf', 'NAVY', 'ND', at(3, 14, 30), venue='Notre Dame Stadium', city='Notre Dame, IN', indoor=False, bc='NBC', offset=-1.5, wx=dict(temperature=43, highTemperature=45, lowTemperature=40, gust=19, precipitation=35, conditionId='7'))
 
+game('ncaab', 'SYR', 'FSU', at(1, 17, 0), venue='Donald L. Tucker Center', city='Tallahassee, FL', indoor=True, bc='ACC Network', offset=0.0)  # 6.4: nobody ranked, but both in our top 75
 next(g for g in GAMES if g['lg'] == 'ncaaf' and g['away'] == 'NAVY')['bowl'] = True  # 6.3: a bowl, with Covers' bowl list
 
 # ------------------------------------------------------------------ derived numbers

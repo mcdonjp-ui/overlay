@@ -144,6 +144,11 @@ with sync_playwright() as p:
         for tab, abbr in GAMES: check_game(pg, label, tab, abbr)
         check_wind(pg, label)
         if label == 'desktop': check_lists(pg, label); check_live(pg, label)
+        # 6.4: Top 75: every game with a team in the top 75 of our ratings, ranked or not, pick or not
+        pg.click('.tab:has-text("NCAAB")'); pg.wait_for_timeout(300); pg.click('[data-act=filter][data-f=top25]'); pg.wait_for_timeout(200); n25 = pg.locator('.game').count()
+        pg.click('[data-act=filter][data-f=top75]'); pg.wait_for_timeout(300); n75 = pg.locator('.game').count(); row = pg.locator('.game:has(.ab:text-is("FSU"))')
+        if row.count() != 1 or n75 != n25 + 1: problems.append(f'{label}: Top 75 lists {n75} games against {n25} in the Top 25: {row.all_inner_texts()}')
+        if pg.evaluate('document.documentElement.scrollWidth > window.innerWidth + 1'): problems.append(f'{label}: the Top 75 list scrolls sideways')
         # 6.1.2: a big game priced past -400 (nobody ranked, on NBC) isn't a play, but the college tab opens with it
         pg.click('.tab:has-text("NCAAF")'); pg.wait_for_timeout(300); pg.click('.seg button:has-text("Big games")'); pg.wait_for_timeout(300)
         if not pg.locator('.game:has(.ab:text-is("ND"))').count(): problems.append(f'{label}: a national TV game is missing from the college tab: {pg.locator(".game .ab").all_inner_texts()}')

@@ -152,7 +152,7 @@ with sync_playwright() as p:
     unranked = pg.eval_on_selector_all('.game', 'els => els.filter(e => !e.querySelector(".tm .rank")).length')
     if unranked: problems.append(f'[desktop] NCAAB Top 25 lists {unranked} games without a ranked team')
     segs = pg.locator('.seg button[data-league=ncaab]').all_inner_texts()
-    if len(segs) != 2 or not segs[0].startswith('Top plays') or not segs[1].startswith('Top 25'): problems.append(f'[desktop] NCAAB tabs: {segs}')
+    if len(segs) != 3 or not segs[0].startswith('Top plays') or not segs[1].startswith('Top 25') or not segs[2].startswith('Top 75'): problems.append(f'[desktop] NCAAB tabs: {segs}')
     notes.append(f'NCAAB Top plays {plays} (groups {grp}) → Top 25 {ranked}')
     pg.click('[data-act=filter][data-league=ncaab][data-f=plays]')
 
