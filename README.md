@@ -1,4 +1,4 @@
-# Overlay — source (v6.3.0)
+# Overlay — source (v6.4.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -360,3 +360,6 @@ Without them the NBA falls back to the team rating and the NFL to the team ratin
   his snaps: the NFL's 1.07 points for a full-time starter, 5 for the top passer (`cfbBowlValue`). Checked
   against DraftKings' lines on that day's 18 bowls, in research/NOTES_6.0.md. A player hurt late in the season
   is "Likely out" (75%), one who's transferring counts 90%.
+  6.4.0 (Dec 28): college basketball gets a third list, Top 75: every game with a team in the top 75 of our own
+  ratings (`mapOverlay`'s `rk`) or in the AP Top 25, pick or not. Syracuse at Florida State (32nd and 64th, a
+  1.5-point line, ACC Network) had been on neither list. Picks and the record are unchanged.
