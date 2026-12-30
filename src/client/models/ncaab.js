@@ -21,6 +21,8 @@ registerModel({
   inputs: ['our own team ratings from every box score this season, with shooting luck taken out', 'TeamRankings', 'missing players', 'home court'],
   tests: { all: [4528, 6367], big: [751, 1072], hi: [3603, 4614], since: 'since 2025' },
   line: { spread: [501, 846], total: [528, 945] },
+  // 8.1 scores spreads and totals the way 8.0 did, so what 8.0 saved at its first line stands, except in a blowout.
+  keeps: x => (blowout(x) ? null : 'ncaab 8.0'),
   spreadZ: x => (blowout(x) ? 0 : lerp(x.fresh, 0.1, 0.641) * clip(x.gap, 8) / 10),
   totalZ: x => (blowout(x) ? 0 : x.fresh * 0.4 * clip(x.gap, 8) + (1 - x.fresh) * (x.moved >= 0.5 ? 0.476 * clip(x.gap, 6) : 0)) / 10,
   project(I, { L, hfa, injH, injA }) {
