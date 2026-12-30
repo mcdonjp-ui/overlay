@@ -1,4 +1,4 @@
-# Overlay — source (v6.5.0)
+# Overlay — source (v6.5.1)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -367,3 +367,7 @@ Without them the NBA falls back to the team rating and the NFL to the team ratin
   20-point spread or more (1-7). Replayed on two seasons (research/bt_ncaab_81.js): no spread or total pick
   when the spread is 25 or more, where they broke even, and 1.5 points off the winner's score (`trimChance`:
   all of it from 53 to 80, none from 90 up), which ran high. The winners we count: 64.9% right before, 65.8% after.
+  6.5.1 (Dec 30): the switch to 8.1 had taken down the spread and total picks 8.0 saved the night before (an older
+  version's picks are retired where the new one has none, and by game day these scores have faded). A model can now
+  say which version's picks it `keeps`: they stay up, at the line they were saved at, and count for the new version.
+  Use it when a new version scores spreads and totals the same way.
