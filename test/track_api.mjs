@@ -279,6 +279,19 @@ console.log('one score a pick (6.0)');
   ok(find(await stats(), W).lb === 'BOS to win', 'and comes back when it is one again');
   r = await send({ retire: [{ id: SP, mv: 'nba 5.1' }] });
   ok(!find(await stats(), SP).id, 'a newer model retires an older spread');
+  // 6.5.1: unless it scores spreads and totals the same way and says so (keep)
+  const cur51 = '&set=cur&mv=' + encodeURIComponent('nba 5.1');
+  await send({ retire: [{ id: SP, mv: 'nba 5.1', keep: 'nba 5.0' }] });
+  let kept = find(await stats(cur51), SP);
+  ok(kept.mv === 'nba 5.1' && kept.lb === sprd.label && kept.ln === sprd.line, 'a newer model can keep an older spread at its first line, even one already taken down', kept);
+  await send({ retire: [{ id: SP, mv: 'nba 5.1', keep: 'nba 5.0' }], picks: [{ ...sprd, mv: 'nba 5.1', line: sprd.line - 2, label: 'LATER LINE', asof: now + 3000 }] });
+  kept = find(await stats(cur51), SP);
+  ok(kept.lb === sprd.label && kept.ln === sprd.line, 'and its own later line does not replace it', kept);
+  await send({ retire: [{ id: TT, mv: 'nba 5.1', keep: 'nba 4.9' }, { id: W, mv: 'nba 5.1', keep: 'nba 5.0' }] });
+  d = await stats();
+  ok(!find(d, TT).id && !find(d, W).id, 'only the version it names, and never a winner', [find(d, TT), find(d, W)]);
+  await send({ retire: [{ id: SP, mv: 'nba 5.2' }] });
+  ok(!find(await stats(), SP).id, 'one that keeps nothing retires it');
   // started games: the last forecast before the start is the one graded
   const st2 = { start: now - 3 * H }, winD = { ...win, event: '9602', ...st2, asof: now - 4 * H, conf: 71, p: 0.71 };
   await send({ picks: [winD, { ...sprd, event: '9602', ...st2, asof: now - 4 * H }, { ...win, event: '9603', ...st2, asof: now - 4 * H, conf: 63, p: 0.63 }, { ...win, event: '9604', ...st2, asof: now - 4 * H, conf: 64, p: 0.64 }] });

@@ -290,6 +290,7 @@ p = totOf({ hoursToStart: 0.5 }, mine - 5, mine - 3); assert.equal(p.conf, 50, '
 // 8.1: no spread or total pick in a blowout (a spread of 25 or more)
 assert.ok(spOf(18, -24.5).play && spOf(18, -24.5).line === 24.5, 'under 25: still a pick'); p = spOf(18, -25); assert.ok(!p.play && p.conf === 50, '25: a coin flip'); assert.ok(!spOf(-18, 30).play, 'the same with the road team favored');
 const blow = (line, T0) => cbAt(6, dkOf(line, T0), {}).tot; assert.ok(blow(-24.5, mine - 6).play); assert.ok(!blow(-25.5, mine - 6).play && blow(-25.5, mine - 6).conf === 50, 'the total too');
+const keeps = x => M.sportModel('ncaab').keeps(x); assert.deepEqual([keeps({ spread: -10.5 }), keeps({ spread: null }), keeps({ spread: 25 })], ['ncaab 8.0', 'ncaab 8.0', null], 'what 8.0 saved stands, except in a blowout');
 ok('three scores: the winner, the spread and the total, early and late');
 
 // --- college basketball 8.1: ours and TeamRankings, or either alone
