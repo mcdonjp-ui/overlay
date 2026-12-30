@@ -204,13 +204,14 @@ const dkOf = (home, total, mlH, mlA, o = {}) => ({ book: 'DraftKings', spread: h
 const cbIn = (m, extra = {}) => ({ league: 'ncaab', labels, overlay: ovIn(m), tr: { home: m, away: 0 }, ...extra });
 const w0 = M.projectGame(cbIn(6)), w1 = M.projectGame(cbIn(6, { dk: dkOf(-2.5, null, -140, 120) }));
 const zCb = 0.0664 * 6 + 0.0992 * (6 + 3.2) - 0.0487, fairCb = M.noVig(-140, 120);
-near(w0.proj.pHome, S6(zCb), 1e-9, 'no price: our chance alone');
+near(w0.proj.pHome, M.trimChance(S6(zCb), 0.015), 1e-9, 'no price: our chance alone');
 near(w1.proj.ours.pHome, S6(zCb), 1e-9, 'ours is kept beside the blend');
 near(w1.proj.price.pHome, fairCb, 1e-9, "DraftKings' price without its cut");
-near(w1.proj.pHome, S6(0.6 * zCb + 0.4 * L6(fairCb)), 1e-9, '60% ours, 40% the price, in log-odds');
+near(w1.proj.pHome, S6(0.6 * zCb + 0.4 * L6(fairCb)) - 0.015, 1e-9, '60% ours, 40% the price, in log-odds; then 1.5 points off (8.1)');
+for (const [a, b] of [[0.6, 0.585], [0.75, 0.735], [0.8, 0.785], [0.85, 0.8425], [0.9, 0.9], [0.97, 0.97], [0.5, 0.5], [0.51, 0.505], [0.4, 0.415]]) near(M.trimChance(a, 0.015), b, 1e-9, `the trim: ${a} -> ${b}`);
 near(w1.proj.margin, 0.6 * w1.proj.ours.margin + 0.4 * 2.5, 0.11, 'the projected margin is the same mix of ours and the line');
 near(w1.proj.pieces.reduce((t, x) => t + x.pts, 0), w1.proj.ours.margin, 0.06, 'the pieces add up to our number');
-assert.equal(w1.model.version, '8.0');
+assert.equal(w1.model.version, '8.1');
 // The projected score never says one team while the pick says the other.
 for (const [m, line, h, a] of [[1, 2.5, 125, -145], [-3, -4.5, -190, 160], [0.4, -1.5, -118, -102], [8, 3.5, 150, -175], [-9, -9.5, -420, 330]]) {
   const x = M.projectGame(cbIn(m, { dk: dkOf(line, 140, h, a) }));
@@ -232,7 +233,7 @@ assert.equal(pm.total.line, 42.5);
 ok('sharp books weighted');
 
 // --- every sport has its own model, version, sources, inputs and test record (6.0)
-for (const [k, v] of Object.entries({ ncaab: '8.0', nfl: '4.1', nba: '5.0', nhl: '5.0', ncaaf: '5.1' })) {
+for (const [k, v] of Object.entries({ ncaab: '8.1', nfl: '4.1', nba: '5.0', nhl: '5.0', ncaaf: '5.1' })) {
   const S = M.sportModel(k), T6 = S.tests;
   assert.ok(S && S.version === v && S.K > 0 && S.sources.length >= 3 && S.inputs.length >= 3, `${k} model ${S && S.version}`);
   for (const b of ['all', 'big', 'hi']) assert.ok(T6[b][0] > 0.55 * T6[b][1] && T6[b][0] < T6[b][1], `${k} ${b}: a real record`);
@@ -257,7 +258,7 @@ assert.deepEqual([[13, -3, -3], [12, -3, -3], [7, -3, -3], [2, -3, -3], [0, -3, 
   'an early line counts in full 12+ hours out, fades to nothing 2 hours out, and half as much once it has moved a point');
 const cbAt = (m, dk, extra = {}) => M.projectGame(cbIn(m, { dk, hoursToStart: 20, ...extra }));
 let p = cbAt(6, dkOf(-2.5, 140, -140, 120));
-assert.deepEqual([p.best.market, p.best.label, p.best.price, p.best.tier.key, p.best.mv], ['ml', 'H to win', -140, 'win', 'ncaab 8.0']);
+assert.deepEqual([p.best.market, p.best.label, p.best.price, p.best.tier.key, p.best.mv], ['ml', 'H to win', -140, 'win', 'ncaab 8.1']);
 assert.ok(p.best.conf >= 60 && p.best.play, 'scored 60 or more at a fair price: one of our plays ' + p.best.conf);
 assert.deepEqual([p.best.why.kind, p.best.why.ours, p.best.why.price, p.best.why.heavy], ['win', Math.round(100 * p.proj.ours.pHome), Math.round(100 * p.proj.price.pHome), false]);
 p = cbAt(0.5, dkOf(-1.5, 140, -125, 105));
@@ -286,9 +287,12 @@ p = totOf({}, mine - 5); near(p.p, S6(0.04 * 5), 1e-3, 'early: .04 a point'); as
 p = totOf({ hoursToStart: 0.5 }, mine - 5); assert.equal(p.conf, 50, 'at game time: a coin flip'); assert.ok(!p.play);
 p = totOf({ hoursToStart: 0.5 }, mine - 5, mine - 7); assert.ok(p.conf >= 55 && p.why.moved === 2, 'unless DraftKings has been moving our way');
 p = totOf({ hoursToStart: 0.5 }, mine - 5, mine - 3); assert.equal(p.conf, 50, 'moving away from us is worth nothing');
+// 8.1: no spread or total pick in a blowout (a spread of 25 or more)
+assert.ok(spOf(18, -24.5).play && spOf(18, -24.5).line === 24.5, 'under 25: still a pick'); p = spOf(18, -25); assert.ok(!p.play && p.conf === 50, '25: a coin flip'); assert.ok(!spOf(-18, 30).play, 'the same with the road team favored');
+const blow = (line, T0) => cbAt(6, dkOf(line, T0), {}).tot; assert.ok(blow(-24.5, mine - 6).play); assert.ok(!blow(-25.5, mine - 6).play && blow(-25.5, mine - 6).conf === 50, 'the total too');
 ok('three scores: the winner, the spread and the total, early and late');
 
-// --- college basketball 8.0: ours and TeamRankings, or either alone
+// --- college basketball 8.1: ours and TeamRankings, or either alone
 const zOf = x => L6(x.proj.ours.pHome), cbz = (o, extra) => zOf(M.projectGame({ league: 'ncaab', labels, ...o, ...extra }));
 near(cbz({ overlay: ovIn(6) }), 0.1734 * 6 - 0.0919, 1e-9, 'ours alone'); near(cbz({ tr: { home: 6, away: 0 } }), 0.1566 * (6 + 3.2) - 0.0167, 1e-9, 'TeamRankings alone');
 near(cbz(cbIn(6), { injuries: { home: { adj: -4 }, away: { adj: -1 } } }), zCb - (0.0664 + 0.0992) * 3, 1e-9, 'missing players come off both');
@@ -296,7 +300,7 @@ near(cbz(cbIn(6), { neutral: true }), 0.0664 * 6 + 0.0992 * 6, 1e-9, 'a neutral 
 const cbAll = M.projectGame(cbIn(6, { ratings, torvik: tvIn, dr: { homePts: 80, awayPts: 70 } }));
 near(zOf(cbAll), zCb, 1e-9, 'the other sources are shown, not counted'); assert.deepEqual(cbAll.proj.parts.map(x => x.key), ['tr', 'overlay', 'bpi', 'torvik', 'dr']);
 near(cbAll.proj.ours.total, mine, 1e-9, 'the total is ours alone, as tested');
-ok('college basketball 8.0');
+ok('college basketball 8.1');
 
 // --- NBA 5.0: tonight's players, and what the team adds beyond them
 const nbO = { home: { luck: 2, plain: 1, n: 30 }, away: { luck: -1, plain: 0.5, n: 30 }, total: 226 };
