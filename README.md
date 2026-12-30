@@ -1,4 +1,4 @@
-# Overlay — source (v6.5.1)
+# Overlay — source (v6.5.2)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -371,3 +371,6 @@ Without them the NBA falls back to the team rating and the NFL to the team ratin
   version's picks are retired where the new one has none, and by game day these scores have faded). A model can now
   say which version's picks it `keeps`: they stay up, at the line they were saved at, and count for the new version.
   Use it when a new version scores spreads and totals the same way.
+  6.5.2 (Dec 30): a page left open across an update kept running the old version and logging its picks over the new
+  one's. Now each refresh checks the version first and loads the new page (a bet being typed waits), and the tracker
+  ignores an older model version where a newer one has been (`VER` in worker.js). So a model's version only goes up.
