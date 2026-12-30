@@ -1,4 +1,4 @@
-# Overlay — source (v6.4.0)
+# Overlay — source (v6.5.0)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -77,7 +77,7 @@ the home team wins, with the pieces it's made of):
 | NFL 4.1 | tonight's quarterbacks by their passing and running game by game (Sleeper), each team's margins with its quarterback taken out, missing starters by their share of snaps (nflverse), home field | 66.3% of 2,834 | same | 71.6% |
 | NBA 5.0 | every player's stats and minutes game by game (Sleeper) for the lineup playing tonight, what the team's results say beyond its players (shooting luck out), home court | 69.6% of 2,601 | 66.3% of 609 | 74.0% |
 | NHL 5.0 | luck-free goal margins, tonight's starting goalies, missing skaters by their scoring (Sleeper), a second game in two nights, home ice | 59.4% of 2,821 | 62.2% of 238 | 65.0% |
-| NCAAB 8.0 | our own efficiency ratings from every box score and TeamRankings, injuries, home court | 72.1% of 5,253 | 68.8% of 840 | 78.0% |
+| NCAAB 8.1 | our own efficiency ratings from every box score and TeamRankings, injuries, home court; 1.5 points off the winner's score | 71.1% of 6,367 | 70.1% of 1,072 | 78.1% |
 | NCAAF 5.1 | our own ratings from every FBS game and TeamRankings, injuries, home field | 72.4% of 1,374 | 70.8% of 664 | 77.4% |
 
 The final chance is 60% ours and 40% DraftKings' price without its cut (in log-odds), which beat either one
@@ -93,8 +93,8 @@ says so in plain words.
 **The spread and the total.** How far our number is from DraftKings', turned into a chance by what such gaps
 did in tests (`spreadZ`, `totalZ`). They were worth something against an early line and nothing by game time,
 so the chance fades from full at 12 hours out to none at 2 (`freshness`), and by half once the line has moved
-a point. Scored 55+ against the opening line, on seasons they weren't fitted on: college basketball spreads
-300-206 and totals 357-265, NBA totals 84-63. Football spreads never beat the line, so they sit at 50-52.
+a point. Scored 55+ against the opening line: college basketball spreads 501-345 and totals 528-417 when the
+spread is under 25 (8.1 skips both above that: 139-138), NBA totals 84-63. Football spreads never beat the line, so they sit at 50-52.
 Football totals have one thing that did, wind: unders at 9+ mph in the NFL, and at 12+ mph in college (729-587
 against the closing total, 2015-26). Both come from the Open-Meteo forecast at the stadium for open-air games
 within 30 hours (`loadWind`; college stadiums go by ESPN's venue id, `CFB_OPEN_AIR`). Hockey's puck line and
@@ -363,3 +363,7 @@ Without them the NBA falls back to the team rating and the NFL to the team ratin
   6.4.0 (Dec 28): college basketball gets a third list, Top 75: every game with a team in the top 75 of our own
   ratings (`mapOverlay`'s `rk`) or in the AP Top 25, pick or not. Syracuse at Florida State (32nd and 64th, a
   1.5-point line, ACC Network) had been on neither list. Picks and the record are unchanged.
+  6.5.0 (Dec 30): NCAAB 8.1, after an 8-15 start with eight of its eleven spreads and totals in games with a
+  20-point spread or more (1-7). Replayed on two seasons (research/bt_ncaab_81.js): no spread or total pick
+  when the spread is 25 or more, where they broke even, and 1.5 points off the winner's score (`trimChance`:
+  all of it from 53 to 80, none from 90 up), which ran high. The winners we count: 64.9% right before, 65.8% after.
