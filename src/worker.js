@@ -13,7 +13,7 @@
 
 /*__ASSETS__*/
 
-const VERSION = '6.5.1';
+const VERSION = '6.5.2';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const PROMPT_VERSION = 'p13';
 
@@ -850,6 +850,9 @@ const JX = k => `json_extract(value, '$.${k}')`;
 // Model picks: the first one sent for a game is kept. It is replaced only by a pick from a newer
 // model version (a pick from before 4.0.0, a withdrawn one or a pass), before grading and never by
 // an older view.
+// 6.5.2: a model version as a number ('ncaab 8.1' is 8001), so a page left open on an older version can't
+// replace or take down a newer one's picks. Versions only go up.
+const VER = c => `(CAST(substr(COALESCE(${c}, 'x 0.0'), instr(COALESCE(${c}, 'x 0.0'), ' ') + 1) AS INTEGER) * 1000 + CAST(substr(COALESCE(${c}, 'x 0.0'), instr(COALESCE(${c}, 'x 0.0'), '.') + 1) AS INTEGER))`;
 const SQL_UPSERT_MODEL = `INSERT INTO picks (${PICK_COLS}, model_v, why)
   SELECT ${JX('id')}, 'model', ${JX('league')}, ${JX('event')}, ${JX('start')}, ${JX('slate')}, ${JX('home')}, ${JX('away')}, ${JX('homeName')}, ${JX('awayName')},
     ${JX('market')}, ${JX('side')}, ${JX('line')}, ${JX('price')}, ${JX('label')}, ${JX('conf')}, ${JX('tier')}, ${JX('units')}, ${JX('p')}, ${JX('edge')}, 1, ${JX('asof')}, ?2, ${JX('mv')}, ${JX('why')}
@@ -859,7 +862,7 @@ const SQL_UPSERT_MODEL = `INSERT INTO picks (${PICK_COLS}, model_v, why)
     price = excluded.price, label = excluded.label, conf = excluded.conf, tier = excluded.tier, units = excluded.units,
     model_p = excluded.model_p, edge = excluded.edge, active = 1, asof_ts = excluded.asof_ts, created_ts = excluded.created_ts,
     model_v = excluded.model_v, why = excluded.why, close_line = NULL, close_price = NULL, close_ts = NULL
-  WHERE picks.result IS NULL AND excluded.asof_ts >= picks.asof_ts
+  WHERE picks.result IS NULL AND excluded.asof_ts >= picks.asof_ts AND ${VER('excluded.model_v')} >= ${VER('picks.model_v')}
     AND (picks.active = 0 OR picks.tier IS NULL OR picks.tier = 'pass' OR COALESCE(picks.model_v, '') <> COALESCE(excluded.model_v, '')
       OR (picks.tier = 'win' AND excluded.tier = 'win' AND excluded.asof_ts > picks.asof_ts))`; // 6.0: who wins is a forecast; the last one before the start counts
 // 5.0: Overlay's calls on big games. Unlike picks, a call follows the line until the game starts:
@@ -874,11 +877,11 @@ const SQL_UPSERT_CALL = `INSERT INTO picks (${PICK_COLS}, model_v, why)
   WHERE picks.result IS NULL AND picks.src = 'call' AND excluded.asof_ts >= picks.asof_ts`;
 // A game the current model version doesn't pick: an older version's pick for it is retired
 // before the game (4.0.0's switch; picks from the current version are never withdrawn). 6.5.1: unless the
-// current version says it keeps that one's picks (keep: it scores them the same way); then it's the current one's.
-const SQL_RETIRE = `UPDATE picks SET active = CASE WHEN picks.model_v = r.keep THEN 1 ELSE 0 END,
-    model_v = CASE WHEN picks.model_v = r.keep THEN r.mv ELSE picks.model_v END
+// current version says it keeps that one's picks (keep: it scores them the same way). Either way the row is the
+// current version's from then on, so an older page can't bring back what a newer one took down.
+const SQL_RETIRE = `UPDATE picks SET active = CASE WHEN picks.model_v = r.keep THEN 1 ELSE 0 END, model_v = r.mv
   FROM (SELECT ${JX('id')} AS id, ${JX('mv')} AS mv, ${JX('drop')} AS dropped, ${JX('keep')} AS keep FROM json_each(?1)) AS r
-  WHERE picks.id = r.id AND picks.src = 'model' AND picks.result IS NULL AND picks.start_ts > ?2
+  WHERE picks.id = r.id AND picks.src = 'model' AND picks.result IS NULL AND picks.start_ts > ?2 AND ${VER('r.mv')} >= ${VER('picks.model_v')}
     AND (COALESCE(picks.model_v, '') <> r.mv OR (r.dropped = 1 AND picks.tier = 'win'))`; // 6.0: or a winner that's no longer a play
 // The line and price for a pick's own bet, from a set of DraftKings lines (c): sh = home spread,
 // shp / sap = home / away spread prices, tl = total, top / tup = over / under prices, mh / ma = moneylines.
