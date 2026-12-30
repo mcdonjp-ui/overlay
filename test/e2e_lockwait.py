@@ -60,13 +60,29 @@ def update():
         rows = pg.evaluate("async () => (await (await fetch('/api/track/open')).json()).locked.filter(x => /ncaab.*:spread$/.test(x.id)).map(x => [x.id.split(':')[2], x.mv, x.label])")
         pg.click('.tab:has-text("NCAAB")'); pg.click('.seg button[data-f=top75]'); pg.wait_for_timeout(800)
         card = pg.locator(f'.game[data-key="ncaab:{seeded["near"]}"]')
-        shown = None
+        shown = old = None
         if card.count():
             card.first.click(); pg.wait_for_timeout(1500)
             t = pg.locator('.sheet .score-c').nth(1).inner_text().lower() # the spread's card
             shown = 'our pick' in t and 'bet it now?' in t
+        # 6.5.2: the site is updated while the page is open
+        old = {'v': None}
+        def config(r):
+            res = r.fetch(); d = res.json(); d['version'] = '99.0'; r.fulfill(response=res, body=json.dumps(d))
+        ctx.route('**/api/config', config)
+        loads = []
+        pg.on('domcontentloaded', lambda: loads.append(1))
+        pg.evaluate("window.oldPage = 1"); pg.click('.sheet [data-act="trk-open"]'); pg.wait_for_timeout(300)
+        form = pg.locator('.sheet form').count()
+        pg.evaluate("document.querySelector('[data-act=refresh]').click()"); pg.wait_for_timeout(4000)
+        typing = bool(pg.evaluate('window.oldPage || 0'))
+        pg.click('.sheet [data-act="trk-cancel"]'); pg.evaluate("document.querySelector('[data-act=refresh]').click()"); pg.wait_for_timeout(9000)
+        fresh = not pg.evaluate('window.oldPage || 0')
+        again = pg.locator('.sheet .score-c').count() > 0
+        pg.evaluate("document.querySelector('[data-act=refresh]').click()"); pg.wait_for_timeout(5000)
+        old = {'form': form, 'kept while typing': typing, 'reloaded': fresh, 'game open again': again, 'loads': len(loads)}
         b.close()
-        return {'seeded': seeded, 'rows': rows, 'shown': shown, 'errors': errs}
+        return {'seeded': seeded, 'rows': rows, 'shown': shown, 'after an update': old, 'errors': errs}
 
 
 out['injuries down'] = run(True)
@@ -84,6 +100,9 @@ if [u['seeded']['near'], 'ncaab 8.1', u['seeded']['label']] not in u['rows']:
     problems.append(f"the last version's spread pick is gone after an update: {u['rows']}")
 if any(r[0] == u['seeded']['far'] and 'FIRST LINE' in r[2] for r in u['rows']):
     problems.append(f"a spread pick in a blowout is still up: {u['rows']}")
+o = u['after an update'] or {}
+if not (o.get('form') and o['kept while typing'] and o['reloaded'] and o['game open again'] and o['loads'] == 1):
+    problems.append(f"a page left open across an update should load the new version once, and not while a bet is being typed: {o}")
 if u['shown'] is False:
     problems.append("the kept pick isn't on the game's page")
 for k, v in out.items():
