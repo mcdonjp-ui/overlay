@@ -51,3 +51,15 @@ Checked: the site's quarterback and team numbers match the test's (2026, weeks 5
  DraftKings' spread, explained by quarterbacks out (share of the season played) and full-time starters out (snaps / 700), away
  minus home: quarterback 4.0 (standard error 2.6), starter 1.00 (0.46). The NFL's fit on 2,834 games gives 1.07 a starter, so
  that's the value; 5 for a quarterback. Average gap to the line 4.26 points before, 3.9 after. A small check, not a backtest.
+
+6.5.0 (Dec 30, 2026) — James: "lets get some feedback as to why ncaab is starting so poorly", then "keep it to spreads under 25 and
+ lower winner scores by about 1.5 points". NCAAB 8.0 was 8-15 (-10.95u): winners 6-6, spreads and totals 2-9.
+Replay of 8.0's formulas (bt_ncaab_81.js; 7,434 rated games, 2025-26 and 2026-27 to Dec 29; opening lines, full freshness):
+ spreads scored 55+ 606-447 (57.5%), by the size of the spread: 0-5 196-130, 5-10 136-100, 10-15 75-46, 15-20 49-28, 20-25 45-41,
+ 25+ 105-102. Totals 570-455 (55.6%): 236-163, 141-140, 85-57, 40-34, 26-23, 25+ 34-36 (overs 14-23). At the close spreads 50.6%.
+ From Dec 20 on in 2025-26, spreads under 20 were 172-149 (53.6%): the edge is mostly early in the season.
+ Winners at -400 or better: said 68.8, right 65.9% (2,559), -5.6% return; past -400 said 87.9, right 89.0%. DraftKings' price got
+ 67.0 / 66.5 for the same games. A heavier share for the price (0.2-0.4 ours) had a slightly better log loss in both seasons
+ (.5490 against .5508, .4897 against .4939); James chose the 1.5-point trim instead.
+ With the trim, the ones we count (big games at any score, others at 60+, -400 or better): 1708 of 2597 (65.8%, -5.0%) against 1818
+ of 2802 (64.9%, -5.6%); 60+ 3603 of 4614 (78.1%); all 4528 of 6367; big 751 of 1072.
