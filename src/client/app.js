@@ -1837,10 +1837,19 @@ async function prefetchSummaries() {
 
 // ---------------- full refresh
 let liveTimer = null;
+// 6.5.2: a page left open across an update kept running the old version, and logging its picks. Each refresh
+// checks first and loads the new version instead (a game that's open opens again; a bet being typed waits).
+async function outdated() {
+  if (!S.config || !S.config.version) return false; // (the first load is always current)
+  const v = await getJSON('/api/config').then(r => r.data && r.data.version).catch(() => null);
+  if (v && v !== S.config.version) S.old = true;
+  return !!S.old;
+}
 async function loadAll({ fresh = false, scoresOnly = false } = {}) {
   if (S.loading) return;
   S.loading = true; S.scoresOnly = scoresOnly;
   renderHeader();
+  if (await outdated() && !T.form) { location.reload(); return; }
   if (S.hydrated) $('#main').classList.add('refreshing');
   const today = dayStart(new Date());
   await Promise.all(LEAGUE_ORDER.map(lk => loadLeague(lk, today, fresh, scoresOnly)
@@ -2296,7 +2305,7 @@ function trackSoon(ms = 1500) {
 // Send this device's locked picks and the current DraftKings lines; skipped when nothing changed
 // since the last send. The server keeps the first pick it gets for a game.
 async function trackSync() {
-  if (!T.on || T.syncing) return;
+  if (!T.on || T.syncing || S.old) return;
   const now = Date.now(), picks = [], lines = [], retire = [];
   for (const g of allGames()) {
     const start = Date.parse(g.date);
