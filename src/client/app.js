@@ -2310,8 +2310,13 @@ async function trackSync() {
       // No play here from this model version: an older version's pick for it is retired, and a winner
       // that stopped being one of our plays before the game is taken back.
       if (logsPick(sb)) picks.push(trackPick(g, sb, g.snap.at)); else retire.push({ id, mv: cur, drop: g.model.best && T.locked.has(gkey(g)) ? 1 : 0 }); // (never because our ratings didn't load)
-      if (logsPick(ss)) picks.push(trackPick(g, ss, g.snapS.at)); else retire.push({ id: `${id}:spread`, mv: cur });
-      if (logsPick(st)) picks.push(trackPick(g, st, g.snapT.at)); else retire.push({ id: `${id}:total`, mv: cur });
+      // 6.5.1: the spread and total picks an older version saved stand when this one scores them the same way
+      // (the model's `keeps`): they were saved at their first line and couldn't be made again on game day.
+      const M = sportModel(g.league), keep = M.keeps ? M.keeps({ spread: (linesOf(g).spread || {}).home }) : null;
+      if (logsPick(ss)) picks.push(trackPick(g, ss, g.snapS.at));
+      if (logsPick(st)) picks.push(trackPick(g, st, g.snapT.at));
+      if (keep || !logsPick(ss)) retire.push({ id: `${id}:spread`, mv: cur, ...(keep ? { keep } : {}) });
+      if (keep || !logsPick(st)) retire.push({ id: `${id}:total`, mv: cur, ...(keep ? { keep } : {}) });
       const x = (sb || ss || st || ['', ':s', ':t'].some(k => T.locked.has(gkey(g) + k))) && dkLines(g.dk);
       if (x) lines.push({ id, asof: Math.round(at), l: x });
     } else if (now - start < 36 * 3600e3) {
@@ -3278,7 +3283,7 @@ function nowVerdict(g, b) {
   const locked = ` (Our pick was at ${at}, ${agoText(b.locked.at)}.)`;
   if (same && Math.abs(better) < 1e-9) return say('yes', `Yes. DraftKings is still at ${now}.`);
   if (same) return say('yes', better > 0 ? `Yes, even better now at ${now}.${locked}` : `Yes. It moved to ${now}, and our numbers still like it there (${f.conf}).${locked}`);
-  if (Math.abs(better) < 1e-9) return say('no', `Not anymore. The line hasn’t moved, but newer numbers (injuries, ratings) no longer back it.`);
+  if (Math.abs(better) < 1e-9) return say('no', `Not anymore. The line hasn’t moved, but by now we score it close to a coin flip.`);
   return say('no', `Not at today’s line. It moved to ${now}, and there it’s close to a coin flip. Take it only at ${at} or better.`);
 }
 // The top of a game page: who should win and why, and the line in plain words.
