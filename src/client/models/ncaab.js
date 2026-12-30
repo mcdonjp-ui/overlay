@@ -1,24 +1,28 @@
-// College basketball model 8.0 (Dec 28, 2026; 6.0): who wins.
+// College basketball model 8.1 (Dec 30, 2026; 6.5): who wins.
 //   Overlay's own team ratings (points per possession on offense and defense, adjusted for opponents, with
 //   shooting luck half taken out; ratings.js solveEfficiency) and TeamRankings, weighted by how well each
 //   has called winners, with injuries and home court. 60% of the final chance is ours, 40% DraftKings' price.
-//   Tested on 5,253 games, 2025-26 and 2026-27 to Dec 27, fitted on earlier games only (research/bt_win.js):
-//   72.1% of winners, 68.8% in the big games, 81% when a Top 25 team played.
-//   Spreads and totals: this is the one sport where our number has beaten DraftKings, but only early.
-//   Against the opening spread, picks scored 55+ won 300 of 506 (59%); against the opening total, 357 of 622
-//   (57%). By tip-off the line has caught up (50%), so both scores fade as game time gets close. A total
-//   that has already moved our way keeps some of its edge.
+//   Replayed on 6,367 games with a price, 2025-26 and 2026-27 to Dec 29 (research/bt_ncaab_81.js): 71.1% of
+//   winners, 70.1% in the big games. The scores of the winners priced -400 or better ran high (68.8 said,
+//   65.9% right), so 8.1 takes 1.5 points off (`trim`; James): 65.8% of the ones we count, up from 64.9%.
+//   Spreads and totals: this is the one sport where our number has beaten DraftKings, but only early, and
+//   not in blowouts. Against the opening line, picks scored 55+ with a spread under 25 won 501 of 846
+//   spreads (59%) and 528 of 945 totals (56%); at 25 or more, 105-102 and 34-36, so 8.1 has no pick there. By
+//   tip-off the line has caught up (50%), so both scores fade as game time gets close. A total that has
+//   already moved our way keeps some of its edge.
 import { registerModel, r1, lerp, clip } from '../model.js';
 import { projectEfficiency } from '../ratings.js';
 
+const blowout = x => Number.isFinite(x.spread) && Math.abs(x.spread) >= 25; // 8.1: no spread or total picks
+
 registerModel({
-  league: 'ncaab', version: '8.0', label: 'College basketball model', K: 6.611,
+  league: 'ncaab', version: '8.1', label: 'College basketball model', K: 6.611, trim: 0.015,
   sources: ['TeamRankings', 'ESPN BPI', 'Bart Torvik', 'DRatings'],
   inputs: ['our own team ratings from every box score this season, with shooting luck taken out', 'TeamRankings', 'missing players', 'home court'],
-  tests: { all: [3786, 5253], big: [578, 840], hi: [3150, 4041], since: 'since 2025' },
-  line: { spread: [300, 506], total: [357, 622] },
-  spreadZ: x => lerp(x.fresh, 0.1, 0.641) * clip(x.gap, 8) / 10,
-  totalZ: x => (x.fresh * 0.4 * clip(x.gap, 8) + (1 - x.fresh) * (x.moved >= 0.5 ? 0.476 * clip(x.gap, 6) : 0)) / 10,
+  tests: { all: [4528, 6367], big: [751, 1072], hi: [3603, 4614], since: 'since 2025' },
+  line: { spread: [501, 846], total: [528, 945] },
+  spreadZ: x => (blowout(x) ? 0 : lerp(x.fresh, 0.1, 0.641) * clip(x.gap, 8) / 10),
+  totalZ: x => (blowout(x) ? 0 : x.fresh * 0.4 * clip(x.gap, 8) + (1 - x.fresh) * (x.moved >= 0.5 ? 0.476 * clip(x.gap, 6) : 0)) / 10,
   project(I, { L, hfa, injH, injA }) {
     // 4.1: injuries (each player by what he adds) move every source but DRatings, which has its own lineups.
     const parts = [], inj = injH - injA;
