@@ -13,7 +13,7 @@
 
 /*__ASSETS__*/
 
-const VERSION = '6.5.0';
+const VERSION = '6.5.1';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const PROMPT_VERSION = 'p13';
 
@@ -873,9 +873,11 @@ const SQL_UPSERT_CALL = `INSERT INTO picks (${PICK_COLS}, model_v, why)
     active = 1, asof_ts = excluded.asof_ts, model_v = excluded.model_v, why = excluded.why
   WHERE picks.result IS NULL AND picks.src = 'call' AND excluded.asof_ts >= picks.asof_ts`;
 // A game the current model version doesn't pick: an older version's pick for it is retired
-// before the game (4.0.0's switch; picks from the current version are never withdrawn).
-const SQL_RETIRE = `UPDATE picks SET active = 0
-  FROM (SELECT ${JX('id')} AS id, ${JX('mv')} AS mv, ${JX('drop')} AS dropped FROM json_each(?1)) AS r
+// before the game (4.0.0's switch; picks from the current version are never withdrawn). 6.5.1: unless the
+// current version says it keeps that one's picks (keep: it scores them the same way); then it's the current one's.
+const SQL_RETIRE = `UPDATE picks SET active = CASE WHEN picks.model_v = r.keep THEN 1 ELSE 0 END,
+    model_v = CASE WHEN picks.model_v = r.keep THEN r.mv ELSE picks.model_v END
+  FROM (SELECT ${JX('id')} AS id, ${JX('mv')} AS mv, ${JX('drop')} AS dropped, ${JX('keep')} AS keep FROM json_each(?1)) AS r
   WHERE picks.id = r.id AND picks.src = 'model' AND picks.result IS NULL AND picks.start_ts > ?2
     AND (COALESCE(picks.model_v, '') <> r.mv OR (r.dropped = 1 AND picks.tier = 'win'))`; // 6.0: or a winner that's no longer a play
 // The line and price for a pick's own bet, from a set of DraftKings lines (c): sh = home spread,
@@ -1037,7 +1039,8 @@ async function track(request, url, env, ctx) {
     const calls = (Array.isArray(body.calls) ? body.calls : []).slice(0, 600).map(x => cleanPick(x, 'call'))
       .filter(x => x && x.asof <= x.start + 300000 && x.asof <= now + 60000);
     const retire = (Array.isArray(body.retire) ? body.retire : []).slice(0, 1500)
-      .map(x => ({ id: String((x && x.id) || ''), mv: String((x && x.mv) || ''), drop: x && x.drop ? 1 : 0 }))
+      .map(x => ({ id: String((x && x.id) || ''), mv: String((x && x.mv) || ''), drop: x && x.drop ? 1 : 0,
+        keep: x && /^[a-z]{2,6} \d{1,2}\.\d{1,2}$/.test(String(x.keep || '')) && /:(total|spread)$/.test(String(x.id || '')) ? String(x.keep) : null }))
       .filter(x => /^m:[a-z]+:\d{1,16}(:total|:spread)?$/.test(x.id) && /^[a-z]{2,6} \d{1,2}\.\d{1,2}$/.test(x.mv));
     const stmts = [];
     if (retire.length) stmts.push(db.prepare(SQL_RETIRE).bind(JSON.stringify(retire), now));
