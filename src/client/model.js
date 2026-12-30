@@ -426,6 +426,12 @@ export function sourcesOf(parts, checks = []) {
 //   trust: the model's share when its win chances are blended with the market's (0-1),
 //   ...and whatever the sport's model reads (see src/client/models/).
 // }
+// 6.5: a sport whose winner scores ran high takes `t` off the favorite's chance (college basketball, 1.5 points).
+// All of it from 53 to 80, less toward 50, none from 90 up, where they didn't run high. It never changes the side.
+export function trimChance(p, t) {
+  const f = Math.max(p, 1 - p), q = f - t * clamp((0.9 - f) / 0.1, 0, 1) * clamp((f - 0.5) / 0.03, 0, 1);
+  return p >= 0.5 ? q : 1 - q;
+}
 export function projectGame(input) {
   const L = LEAGUES[input.league], S = SPORT_MODELS[input.league];
   if (!L || !S) return { ok: false, reason: 'no-model' };
@@ -444,7 +450,7 @@ export function projectGame(input) {
   const zOurs = W ? W.z : ens.margin / K;
   const fair = X.ml ? noVig(X.ml.home, X.ml.away) : Number.isFinite(M?.ml?.fairHome) ? M.ml.fairHome : X.spread && !hockey ? sigm(-X.spread.home / K) : null;
   const share = Number.isFinite(fair) ? OUR_SHARE : 1;
-  const pOurs = sigm(zOurs), pHome = clamp(sigm(share * zOurs + (1 - share) * (share < 1 ? logit(fair) : 0)), 0.01, 0.99);
+  const pOurs = sigm(zOurs), pMix = clamp(sigm(share * zOurs + (1 - share) * (share < 1 ? logit(fair) : 0)), 0.01, 0.99), pHome = S.trim ? trimChance(pMix, S.trim) : pMix;
 
   // ---- the score we'd expect, from the same blend, so it always agrees with who we say wins
   const rawMargin = K * zOurs, rawTotal = Number.isFinite(out.total) ? out.total : ens.total; // a sport's own tested total, else the sources' average
@@ -535,7 +541,7 @@ export function scorePicks(S, input, P) {
       const q = P.dist ? distProbs(P.dist, c => { const x = c.m + L0; return x > 0 ? 1 : x < 0 ? -1 : 0; }) : null;
       const pm = q ? q.win / (q.win + q.lose) : f; ph = 0.25 * pm + 0.75 * f; why = { kind: 'puck' };
     } else {
-      const gap = P.margin + L0, fresh = freshness(input.hoursToStart, L0, open), z = S.spreadZ ? S.spreadZ({ gap, luck: Number.isFinite(P.luckGap) ? P.luckGap : 0, fresh, input }) : 0;
+      const gap = P.margin + L0, fresh = freshness(input.hoursToStart, L0, open), z = S.spreadZ ? S.spreadZ({ gap, luck: Number.isFinite(P.luckGap) ? P.luckGap : 0, fresh, input, spread: L0 }) : 0;
       ph = sigm(z || (gap >= 0 ? 1e-6 : -1e-6)); why = { kind: 'spread', gap: r1(Math.abs(gap)), early: fresh > 0.5 };
     }
     const home = ph >= 0.5, p = home ? ph : 1 - ph, line = home ? L0 : -L0;
@@ -551,7 +557,7 @@ export function scorePicks(S, input, P) {
       const pm = q ? q.win / (q.win + q.lose) : f; po = 0.25 * pm + 0.75 * f; why = { kind: 'goals' };
     } else {
       const fresh = freshness(input.hoursToStart, T, open), moved = Number.isFinite(open) ? Math.sign(gap) * (T - open) : 0;
-      const r = S.totalZ ? S.totalZ({ gap, fresh, moved, input }) : 0, z = typeof r === 'number' ? r : r.z;
+      const r = S.totalZ ? S.totalZ({ gap, fresh, moved, input, spread: X.spread ? X.spread.home : null }) : 0, z = typeof r === 'number' ? r : r.z;
       if (!mine && !(r && r.kind === 'wind')) return out;
       po = sigm(z || (gap >= 0 ? 1e-6 : -1e-6));
       why = r && r.kind === 'wind' ? { kind: 'wind', mph: r.mph, rec: r.rec, gap: r1(Math.abs(gap)) } : { kind: 'total', gap: r1(Math.abs(gap)), early: fresh > 0.5, moved: moved >= 0.5 ? r1(moved) : null };
