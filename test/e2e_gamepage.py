@@ -2,7 +2,7 @@
 # scale), then who should win and why, and DraftKings' line in plain words and dollars, then folded
 # sections that stay open once you open them. Checks a game in every sport on a computer and a phone,
 # how the winner's number is put together, and the unit setting.
-import json, re, sys
+import json, re, sys, urllib.request
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
@@ -161,6 +161,16 @@ with sync_playwright() as p:
             open_fold(pg, 'inj'); open_fold(pg, 'claude')
             try: pg.wait_for_selector('.sheet .brk-head, .sheet .brk p', timeout=15000)
             except Exception: problems.append('Claude’s take did not load when opened')
+            # 6.5.3: it says which Claude wrote it; out of API credits, it says so in plain words and works again after
+            claude = lambda mode: urllib.request.urlopen(f'http://127.0.0.1:9911/__claude?mode={mode}').read()
+            take = pg.locator('.sheet .fold[data-fold=claude]')
+            if 'Written by Claude Sonnet 5.6' not in take.inner_text(): problems.append(f'the write-up does not name its model: {take.inner_text()[-80:]!r}')
+            claude('broke'); take.locator('button:has-text("Rewrite")').click(); pg.wait_for_timeout(1500)
+            broke = take.inner_text(); notes.append(f'out of credits: {broke!r}')
+            if 'API credits have run out' not in broke or 'separate from your Claude plan' not in broke or '{' in broke: problems.append(f'out of credits is not explained: {broke!r}')
+            claude('ok'); take.locator('button:has-text("Try again")').click()
+            try: pg.wait_for_selector('.sheet .brk-head', timeout=8000)
+            except Exception: problems.append('the write-up does not come back once there are credits')
             pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
             pg.locator('.game:has(.ab:text-is("ATL"))').first.click(); pg.wait_for_selector('.sheet .call')
             opened = pg.locator('.sheet .fold[open]').evaluate_all('els => els.map(e => e.dataset.fold)')

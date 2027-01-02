@@ -881,8 +881,30 @@ def claude_reply(body):
            'factors': [long_item] + ([f"{s.get('source')}: {s.get('margin')}" for s in srcs[:2]] or [f"ESPN predictor: {packet.get('espnPredictor') or 'n/a'}"]),
            'weather': 'Wind and rain keep the scoring down.' if isinstance(packet.get('weather'), dict) else '',
            'risk': 'A late scratch on the stronger team would flip it.'}
+    # 6.5.3: like Sonnet 5.6, a (hidden) thought first, then the answer as JSON in a text block
+    body = json.dumps(out)
+    cut = CALLS.get('claude_mode') == 'cut' and req.get('max_tokens', 0) < 8000
     return {'id': 'msg_mock', 'type': 'message', 'role': 'assistant', 'model': req.get('model') if isinstance(req, dict) else 'x',
-            'content': [{'type': 'tool_use', 'id': 'toolu_mock', 'name': 'write_breakdown', 'input': out}], 'stop_reason': 'tool_use'}
+            'content': [{'type': 'thinking', 'thinking': '', 'signature': 'mock'}] + ([] if cut else [{'type': 'text', 'text': body}]),
+            'stop_reason': 'max_tokens' if cut else 'end_turn', 'usage': {'input_tokens': len(body), 'output_tokens': 300}}
+
+
+def claude_refuses(req):
+    """What Claude turns down with a 400: an empty balance; a forced tool call, sampling knobs or thinking turned
+    off (every model since 5.5); a schema with an open object."""
+    if CALLS.get('claude_mode') == 'broke':
+        return 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'
+    if (req.get('tool_choice') or {}).get('type') in ('any', 'tool'):
+        return 'tool_choice: forced tool use is not supported on this model.'
+    if any(k in req for k in ('temperature', 'top_p', 'top_k')) or (req.get('thinking') or {}).get('type') in ('enabled', 'disabled', 'between_tools'):
+        return 'not supported on this model.'
+    oc = req.get('output_config')
+    if oc and CALLS.get('claude_mode') == 'noshape':
+        return 'output_config: not supported on this model.'
+    f = (oc or {}).get('format')
+    if f and (f.get('type') != 'json_schema' or f['schema'].get('additionalProperties') is not False or sorted(f['schema']['required']) != sorted(f['schema']['properties'])):
+        return 'output_config.format.schema: additionalProperties must be false.'
+    return None
 
 
 class H(BaseHTTPRequestHandler):
@@ -993,6 +1015,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send({'message': 'API key is invalid', 'error_code': 'INVALID_KEY'}, 401)
             CALLS['odds'] += 1
             return self.send(odds(ODDS2LG[m.group(1)]), headers={'x-requests-remaining': str(19850 - CALLS['odds'] * 3), 'x-requests-used': str(150 + CALLS['odds'] * 3), 'x-requests-last': '3'})
+        if p == '/__claude':  # how Claude behaves from here on: ok, noshape, cut or broke; returns (and forgets) what it was asked
+            asks = CALLS.pop('asks', []); CALLS['claude_mode'] = q.get('mode', 'ok')
+            return self.send(asks)
         if p == '/__calls':
             return self.send({'claude': len(CALLS['claude']), 'odds': CALLS['odds'], 'wind': sorted(set(CALLS.get('wind', []))), 'weeks': len(set(CALLS.get('weeks', []))), 'lastPacket': CALLS['claude'][-1] if CALLS['claude'] else None})
         self.send({'error': 'not found', 'path': p}, 404)
@@ -1010,6 +1035,11 @@ class H(BaseHTTPRequestHandler):
         if self.path == '/v1/messages':
             if self.headers.get('x-api-key') != 'test-claude-key':
                 return self.send({'type': 'error', 'error': {'type': 'authentication_error', 'message': 'invalid x-api-key'}}, 401)
+            try: req = json.loads(body)
+            except Exception: req = {}
+            no = claude_refuses(req)
+            CALLS.setdefault('asks', []).append({'model': req.get('model'), 'max_tokens': req.get('max_tokens'), 'oc': req.get('output_config'), 'text': req.get('messages', [{}])[0].get('content', ''), 'refused': no})
+            if no: return self.send({'type': 'error', 'error': {'type': 'invalid_request_error', 'message': no}}, 400)
             return self.send(claude_reply(body))
         self.send({'error': 'nf'}, 404)
 
