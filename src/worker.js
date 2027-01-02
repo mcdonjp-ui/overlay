@@ -7,14 +7,14 @@
 //   ANTHROPIC_API_KEY  your Claude API key (breakdowns are off without it)
 // Optional: KV namespace bound as CACHE (saves Odds API credits; recommended)
 //           D1 database bound as DB (the pick tracker: record, units and ROI)
-//           CLAUDE_MODEL (default claude-sonnet-5-5), ODDS_TTL_MIN (default: paced to the credits left)
+//           CLAUDE_MODEL (default claude-sonnet-5-6), ODDS_TTL_MIN (default: paced to the credits left)
 //
 // Built file — edit src/ and rerun build.mjs rather than editing this by hand.
 
 /*__ASSETS__*/
 
-const VERSION = '6.5.2';
-const DEFAULT_MODEL = 'claude-sonnet-5-5';
+const VERSION = '6.5.3';
+const DEFAULT_MODEL = 'claude-sonnet-5-6'; // writes the previews; the picks are our own formulas and use no Claude model
 const PROMPT_VERSION = 'p13';
 
 const LEAGUES = {
@@ -617,20 +617,18 @@ const SYSTEM_PROMPT = [
   '- No disclaimers, no hedging filler.',
   'Keep it short: the whole preview under 140 words.',
 ].join('\n');
-const TOOL = {
-  name: 'write_breakdown',
-  description: 'Return the preview for this game.',
-  input_schema: {
-    type: 'object',
-    properties: {
-      headline: { type: 'string', description: 'One plain line, the way a fan would sum up the game before it starts (for example "The Rockets should take over early" or "Expect a grind in the snow"), max 70 characters. No betting language.' },
-      summary: { type: 'string', description: "2-3 short sentences on how the game should go: who has the upper hand, what it will look like, and what has to happen for the pick, in game terms. Plain words, one number at most." },
-      factors: { type: 'array', items: { type: 'string' }, description: "What to watch: 2-3 things a viewer can see during the game. Each is ONE short sentence (under 100 characters) naming a player from the data or a team's strength, one number at most." },
-      weather: { type: 'string', description: "Only if wind, rain, snow, heat or cold will change how the game looks: one plain sentence on what you'll see (for example \"wind makes the deep ball and long kicks hard\"). Otherwise an empty string; the page already shows the forecast." },
-      risk: { type: 'string', description: 'What could flip it: the one thing a viewer would notice early that means the pick is in trouble, one plain sentence.' },
-    },
-    required: ['headline', 'summary', 'factors', 'weather', 'risk'],
+// 6.5.3: the shape the preview comes back in (structured outputs).
+const SHAPE = {
+  type: 'object',
+  properties: {
+    headline: { type: 'string', description: 'One plain line, the way a fan would sum up the game before it starts (for example "The Rockets should take over early" or "Expect a grind in the snow"), max 70 characters. No betting language.' },
+    summary: { type: 'string', description: "2-3 short sentences on how the game should go: who has the upper hand, what it will look like, and what has to happen for the pick, in game terms. Plain words, one number at most." },
+    factors: { type: 'array', items: { type: 'string' }, description: "What to watch: 2-3 things a viewer can see during the game. Each is ONE short sentence (under 100 characters) naming a player from the data or a team's strength, one number at most." },
+    weather: { type: 'string', description: "Only if wind, rain, snow, heat or cold will change how the game looks: one plain sentence on what you'll see (for example \"wind makes the deep ball and long kicks hard\"). Otherwise an empty string; the page already shows the forecast." },
+    risk: { type: 'string', description: 'What could flip it: the one thing a viewer would notice early that means the pick is in trouble, one plain sentence.' },
   },
+  required: ['headline', 'summary', 'factors', 'weather', 'risk'],
+  additionalProperties: false,
 };
 
 // 5.4.2: long text is cut at the end of a sentence (or else at a word, with an ellipsis), never mid-word.
@@ -681,12 +679,15 @@ async function analyze(request, env, ctx) {
   }
 
   const userMsg = 'Game data (JSON):\n' + JSON.stringify(packet);
-  // Two request shapes: the structured tool call first, plain JSON-in-text if the model rejects
-  // it. No sampling knobs: newer models refuse them, and the output is prose either way.
-  const attempt = async (opts) => {
-    const payload = { model, max_tokens: opts.maxTokens || 1600, system: SYSTEM_PROMPT, messages: [{ role: 'user', content: userMsg }] };
-    if (opts.tools) { payload.tools = [TOOL]; payload.tool_choice = { type: 'tool', name: TOOL.name }; }
-    else payload.messages[0].content += '\n\nReply with only a JSON object (no markdown) with keys headline, summary, factors (array of 2-3 short things to watch), weather, risk.';
+  // 6.5.3: Claude models since 5.5 think before they write and refuse a forced tool call, so the shape is asked
+  // for with structured outputs. Low effort keeps the thinking short (it's billed as output); maxTokens is a
+  // ceiling with room for it, not a target. A model that won't take that is asked for the same fields in plain
+  // text. No sampling knobs: newer models refuse them.
+  const attempt = async ({ shape = true, maxTokens = 4000 } = {}) => {
+    const payload = { model, max_tokens: maxTokens, system: SYSTEM_PROMPT, messages: [{ role: 'user', content: userMsg }] };
+    if (shape) payload.output_config = { effort: 'low', format: { type: 'json_schema', schema: SHAPE } };
+    else payload.messages[0].content += '\n\nReply with only a JSON object (no markdown) with these keys:\n'
+      + Object.entries(SHAPE.properties).map(([k, v]) => `- ${k}${v.type === 'array' ? ' (an array)' : ''}: ${v.description}`).join('\n');
     return upstream(`${claudeBase(env)}/v1/messages`, {
       method: 'POST',
       headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
@@ -695,13 +696,16 @@ async function analyze(request, env, ctx) {
   };
 
   const tried = [];
-  let res, errText = '', useTools = true;
+  // Out of API credits (they're separate from a Claude plan): say so, and don't ask twice.
+  const broke = t => /credit balance is too low/i.test(t);
+  let res, errText = '', shape = true;
   try {
-    res = await attempt({ tools: true });
+    res = await attempt();
     if (res.status === 400) {
-      tried.push({ mode: 'tools', status: 400, error: (await res.text()).slice(0, 300) });
-      useTools = false;
-      res = await attempt({ tools: false });
+      tried.push({ mode: 'shape', status: 400, error: (await res.text()).slice(0, 300) });
+      if (broke(tried[0].error)) return json({ error: 'claude_credits' }, 402);
+      shape = false;
+      res = await attempt({ shape });
       if (res.status === 400) tried.push({ mode: 'text', status: 400, error: (await res.text()).slice(0, 300) });
     }
   } catch {
@@ -709,13 +713,14 @@ async function analyze(request, env, ctx) {
   }
   if (!res.ok) {
     if (!tried.length) { try { errText = (await res.text()).slice(0, 400); } catch {} } else errText = tried[tried.length - 1].error;
+    if (broke(errText)) return json({ error: 'claude_credits' }, 402);
     return json({ error: 'claude', status: res.status, message: errText, tried }, res.status === 401 ? 401 : 502);
   }
   let j = await res.json();
   let out = parseBreakdown(j);
-  // Cut off mid-answer: ask once more with more room before giving up.
-  if ((!out || !out.headline) && j.stop_reason === 'max_tokens') {
-    try { const r2 = await attempt({ tools: useTools, maxTokens: 3200 }); if (r2.ok) { j = await r2.json(); out = parseBreakdown(j) || out; } } catch {}
+  // Cut off mid-answer (or out of shape): ask once more, with more room (or in plain text), before giving up.
+  if ((!out || !out.headline) && ['max_tokens', 'schema_enforcement_failed'].includes(j.stop_reason)) {
+    try { const r2 = await attempt({ shape: shape && j.stop_reason === 'max_tokens', maxTokens: 8000 }); if (r2.ok) { j = await r2.json(); out = parseBreakdown(j) || out; } } catch {}
   }
   if (!out || !(out.headline || out.summary)) return json({ error: 'claude_parse', message: 'Claude answered in a shape the site could not read', stop: j.stop_reason, tried }, 502);
   const rec = {
@@ -728,9 +733,9 @@ async function analyze(request, env, ctx) {
   };
   memSet(cacheKey, rec);
   if (env.CACHE) ctx.waitUntil(env.CACHE.put(cacheKey, JSON.stringify(rec), { expirationTtl: 3 * 86400 }).catch(() => {}));
-  return json(body.debug === true ? { ...rec, debug: { mode: useTools ? 'tools' : 'text', stop: j.stop_reason, usage: j.usage, tried } } : rec);
+  return json(body.debug === true ? { ...rec, debug: { mode: shape ? 'shape' : 'text', stop: j.stop_reason, usage: j.usage, tried } } : rec);
 }
-// The structured tool call is the normal path; the rest copes with text answers, code fences,
+// JSON in the last text block is the normal path; the rest copes with tool calls, code fences
 // and JSON that was cut off before it closed.
 function parseBreakdown(j) {
   const blocks = (j && j.content) || [];
