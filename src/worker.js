@@ -13,7 +13,7 @@
 
 /*__ASSETS__*/
 
-const VERSION = '6.5.3';
+const VERSION = '6.5.4';
 const DEFAULT_MODEL = 'claude-sonnet-5-6'; // writes the previews; the picks are our own formulas and use no Claude model
 const PROMPT_VERSION = 'p13';
 
