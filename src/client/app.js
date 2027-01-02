@@ -2004,7 +2004,7 @@ function analysisPacket(g) {
       pace: m.proj.pace ? `${m.proj.pace.poss} expected possessions (${A.abbr} averages ${m.proj.pace.away}, ${H.abbr} ${m.proj.pace.home}, D-I average ${m.proj.pace.lg})` : null,
     } : null,
     pick: lead ? {
-      pick: lead.label, means: pickMeaning(g, lead), score: lead.conf, sure: lead.conf >= 75 ? 'very' : lead.conf >= 65 ? 'fairly' : lead.conf >= 56 ? 'a little' : 'close to a coin flip',
+      pick: lead.label, means: pickMeaning(g, lead), score: lead.conf, sure: sureOf(lead.conf),
       reason: reasonForPreview(g, lead), projectionAgrees: projectionAgrees(m, lead),
     } : null,
     secondPick: second ? { pick: second.label, means: pickMeaning(g, second), score: second.conf } : null,
@@ -2015,20 +2015,33 @@ function analysisPacket(g) {
     weather: g.outdoor && g.wx ? { tempF: g.wx.temp, windGustMph: g.wx.gust, precipChancePct: g.wx.precip, conditions: WX_LABEL[wxKind(g.wx)] } : (g.indoor ? 'indoors' : null),
   };
 }
+const sureOf = c => (c >= 75 ? 'very' : c >= 65 ? 'fairly' : c >= 56 ? 'a little' : 'close to a coin flip');
+// What a write-up depends on: the bet, how sure we are of it, who's hurt, weather that changes the game, and the
+// prompt it was written with (5.4.1). 6.5.4: not the exact chance, ESPN's number or the model's version, which
+// move all day and had the same preview written (and paid for) again.
 function analysisKey(g) {
-  const m = g.model, b = leadPick(m);
-  const pr = predictorFor(g);
-  const wx = g.outdoor && g.wx ? `${Math.round((g.wx.temp || 0) / 5)}|${Math.round((g.wx.gust || 0) / 5)}|${Math.round((g.wx.precip || 0) / 25)}` : '-';
-  const inj = ['home', 'away'].map(s => ((g.inj && g.inj[s] && g.inj[s].flagged) || []).map(f => f.name + f.status).join(',')).join('/');
-  return [g.league, g.id, b ? b.label : '-', b ? b.tier.key : '-', b ? Math.round(b.conf / 6) : '-', m ? Math.round(m.proj.pHome * 50) : '-', pr ? Math.round(pr.home * 20) : '-', wx, inj,
-    b ? b.mv || '-' : '-', '-', (S.config && S.config.prompt) || '-'].join('|'); // 5.4.1: and the prompt it was written with
+  const b = leadPick(g.model), w = g.outdoor && g.wx, kind = w ? wxKind(w) : '';
+  const wx = w ? [w.gust >= 15 ? Math.round(w.gust / 10) : 0, w.precip >= 40 ? 1 : 0, w.temp <= 32 ? 'cold' : w.temp >= 90 ? 'hot' : '', /rain|storm|snow|fog|wind/i.test(kind) ? kind : ''].join(',') : '-';
+  const inj = ['home', 'away'].map(x => ((g.inj && g.inj[x] && g.inj[x].flagged) || []).map(f => f.name + f.status).join(',')).join('/');
+  return [g.league, g.id, b ? b.label : '-', b ? sureOf(b.conf) : '-', wx, inj, (S.config && S.config.prompt) || '-'].join('|');
 }
-async function loadAnalysis(g, { force = false } = {}) {
-  if (!g || !g.model || g.state !== 'pre') return;
+const asking = new Set(); // 6.5.4: games whose write-up is on its way: one at a time each
+async function loadAnalysis(g, opts) {
+  if (!g || !g.model || g.state !== 'pre' || asking.has(gkey(g))) return;
+  asking.add(gkey(g));
+  try { await writeUp(g, opts); } finally { asking.delete(gkey(g)); }
+}
+async function writeUp(g, { force = false } = {}) {
   // 5.4.1: the saved write-up's key names the prompt, so wait (briefly) for the config that says which.
   if (!S.config && S.configReady) await Promise.race([S.configReady, new Promise(r => setTimeout(r, 3000))]);
   if (S.config && !S.config.claude) { S.analyses[gkey(g)] = { status: 'nokey' }; afterAnalysis(g); return; }
   if (S.badKey && !force) { S.analyses[gkey(g)] = { status: 'badkey' }; afterAnalysis(g); return; }
+  // ESPN's page for the game first: its injuries, leaders and predictor go into the write-up. (Opening a game with
+  // this section left open asked twice, before and after that came in.) Closed again by then: don't ask.
+  if (!S.analyses[gkey(g)]) { S.analyses[gkey(g)] = { status: 'loading', key: null }; afterAnalysis(g); }
+  const sum = await loadSummary(g);
+  if (sum && sum.status === 'ok') computeGame(g);
+  if (!force && S.open !== gkey(g) && !(S.view === 'top' && heroGame() === g)) { if (S.analyses[gkey(g)].key === null) delete S.analyses[gkey(g)]; return; }
   const key = analysisKey(g);
   const lsKey = `ov:ana4:${key}`; // 5.4: the plain-language previews (prompt p9)
   const cur = S.analyses[gkey(g)];
