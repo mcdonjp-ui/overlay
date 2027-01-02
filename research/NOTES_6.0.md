@@ -63,3 +63,5 @@ Replay of 8.0's formulas (bt_ncaab_81.js; 7,434 rated games, 2025-26 and 2026-27
  (.5490 against .5508, .4897 against .4939); James chose the 1.5-point trim instead.
  With the trim, the ones we count (big games at any score, others at 60+, -400 or better): 1708 of 2597 (65.8%, -5.0%) against 1818
  of 2802 (64.9%, -5.6%); 60+ 3603 of 4614 (78.1%); all 4528 of 6367; big 751 of 1072.
+6.5.1-6.5.2 (Dec 30): 8.1 had retired six spread and total picks 8.0 saved on Dec 29 (all under 25: HC +3.5, MER +1.5, DAY -10.5, VT +1.5,
+ UNCG over 140.5, DAY over 142.5); restored before tip-off at their first lines with `keeps`. An 8.0 page still open re-saved two totals at 10:23.
