@@ -2046,7 +2046,8 @@ async function loadAnalysis(g, { force = false } = {}) {
     });
     const body = await r.json().catch(() => null);
     if (r.status === 401 && body && body.error === 'auth') { location.href = '/login'; return; }
-    if (r.status === 503 && body && body.error === 'no_claude_key') { S.analyses[gkey(g)] = { status: 'nokey', key }; }
+    if (r.status === 402 && body && body.error === 'claude_credits') { S.analyses[gkey(g)] = { status: 'nocredits', key }; }
+    else if (r.status === 503 && body && body.error === 'no_claude_key') { S.analyses[gkey(g)] = { status: 'nokey', key }; }
     else if (r.status === 401 && body && body.error === 'claude') { S.badKey = true; S.analyses[gkey(g)] = { status: 'badkey', key }; }
     else if (!r.ok || !body) throw new Error((body && (body.message || body.error)) || `HTTP ${r.status}`);
     else { S.analyses[gkey(g)] = { status: 'ok', key, data: body }; LS.set(lsKey, { data: body, at: Date.now() }); LS.set(`ov:anag4:${gkey(g)}`, { key, data: body, at: Date.now() }); }
@@ -3346,7 +3347,7 @@ function foldHtml(key, title, sub, inner) {
 function foldsHtml(g, col) {
   const m = g.model, H = g.home.abbr, A = g.away.abbr;
   const a = S.analyses[gkey(g)];
-  const claudeSub = !m ? '' : !a ? 'Tap to have Claude write it up' : a.status === 'loading' ? 'Writing…' : a.status === 'ok' ? 'Ready' : a.status === 'error' ? 'Couldn’t load' : 'Off';
+  const claudeSub = !m ? '' : !a ? 'Tap to have Claude write it up' : a.status === 'loading' ? 'Writing…' : a.status === 'ok' ? 'Ready' : a.status === 'error' ? 'Couldn’t load' : a.status === 'nocredits' ? 'Out of API credits' : 'Off';
   const outs = side => injuriesFor(g, side).filter(i => statusWeight(i.status) >= 0.75).length;
   const fa = formOf(g, 'away'), fh = formOf(g, 'home');
   const kind = LEAGUES[g.league].kind;
@@ -3406,6 +3407,11 @@ function sheetHtml(g) {
     <div class="sheet-body">${body}</div>
   </div>`;
 }
+// 'claude-sonnet-5-6' the way people write it: Claude Sonnet 5.6
+function claudeName(id) {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(String(id || ''));
+  return m ? `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}` : 'Claude';
+}
 function breakdownInner(g) {
   const a = S.analyses[gkey(g)];
   let inner;
@@ -3414,12 +3420,13 @@ function breakdownInner(g) {
   else if (a.status === 'loading') inner = `<div class="sk sk-line" style="width:70%;height:18px"></div><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line" style="width:84%"></div><div class="sk sk-line" style="width:60%"></div>`;
   else if (a.status === 'nokey') inner = `<p class="note">Claude breakdowns are off. Add <b>ANTHROPIC_API_KEY</b> as a secret on your Cloudflare worker to turn them on.</p>`;
   else if (a.status === 'badkey') inner = `<p class="note">Cloudflare has an <b>ANTHROPIC_API_KEY</b> saved, but Claude rejected it as not valid. Replace it with an API key from platform.claude.com and the written breakdowns turn on.</p>`;
+  else if (a.status === 'nocredits') inner = `<p class="note" style="margin-bottom:12px">Your Claude API credits have run out. They’re separate from your Claude plan’s usage: add some at <a href="https://platform.claude.com/spending/billing" target="_blank" rel="noopener">platform.claude.com</a>, then try again. The picks don’t use them.</p><button class="btn" data-act="analysis" data-force="1">Try again</button>`;
   else if (a.status === 'error') inner = `<p class="note" style="margin-bottom:12px">Couldn’t get Claude’s breakdown (${esc(a.error)}).</p><button class="btn" data-act="analysis" data-force="1">Try again</button>`;
   else {
     const d = a.data || {};
     const wxIcon = g.outdoor && g.wx ? `<span class="wx"><span class="${wxKind(g.wx)}">${WX[wxKind(g.wx)]}</span></span>` : '';
     inner = `<div class="brk">${d.headline ? `<h4 class="brk-head">${esc(d.headline)}</h4>` : ''}${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${(d.factors || []).length ? `<div class="watch"><b>What to watch</b><ul>${d.factors.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}${d.weather ? `<div class="wxnote">${wxIcon}<span>${esc(d.weather)}</span></div>` : ''}${d.risk ? `<div class="flip"><b>What could flip it</b><span>${esc(d.risk)}</span></div>` : ''}</div>
-      <div class="brk-foot">${IC.spark}<span>Written by Claude${d.cached ? ' · saved' : ''}</span><button data-act="analysis" data-force="1">Rewrite</button></div>`;
+      <div class="brk-foot">${IC.spark}<span>Written by ${esc(claudeName(d.model))}${d.cached ? ' · saved' : ''}</span><button data-act="analysis" data-force="1">Rewrite</button></div>`;
   }
   return inner;
 }
@@ -3653,7 +3660,7 @@ function renderMenu() {
       <div class="row2"><span>Odds caching</span><span class="${cfg.kv ? 'on' : ''}">${cfg.kv ? (cfg.oddsAuto ? 'On · paced to your credits' : `On · ${cfg.oddsTtlMin} min`) : 'Basic — bind KV as CACHE'}</span></div>
       <div class="row2"><span>Pick tracker</span><span class="${cfg.track ? 'on' : ''}">${cfg.track ? 'On · synced' : S.config ? 'Off — bind D1 as DB' : '–'}</span></div>
       <div class="row2"><span>Odds API credits left</span><span class="num">${S.odds.remaining != null ? S.odds.remaining.toLocaleString() : '–'}</span></div>
-      <div class="row2"><span>Claude model</span><span>${esc(cfg.model || '–')}</span></div>
+      <div class="row2"><span>Claude model</span><span>${esc(cfg.model ? claudeName(cfg.model) : '–')}</span></div>
     </div>
     <div class="blk"><h3>College basketball data</h3><div id="cbb-box">${cbbBox()}</div></div>
     <div class="blk"><h3>How picks work</h3>${howPicks()}</div>
