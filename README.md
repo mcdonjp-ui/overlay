@@ -1,4 +1,4 @@
-# Overlay — source (v6.5.2)
+# Overlay — source (v6.5.3)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -41,6 +41,7 @@ python3 test/mock_upstream.py &              # fake ESPN / odds / Claude / Torvi
 node test/run_local.mjs 8787 full &          # the Worker, locally, against the mock
 node test/run_local.mjs 8788 nosecrets &     # second copy with no secrets (setup-page test)
 node test/track_api.mjs                      # tracker API checks
+node test/claude_api.mjs                     # how previews are asked for, and what happens when Claude says no
 python3 test/e2e.py test/out                 # end-to-end page tests (needs Playwright for Python)
 python3 test/e2e_sources.py                  # every sport's sources load and show on the game sheets
 ```
@@ -374,3 +375,6 @@ Without them the NBA falls back to the team rating and the NFL to the team ratin
   6.5.2 (Dec 30): a page left open across an update kept running the old version and logging its picks over the new
   one's. Now each refresh checks the version first and loads the new page (a bet being typed waits), and the tracker
   ignores an older model version where a newer one has been (`VER` in worker.js). So a model's version only goes up.
+  6.5.3 (Jan 1): Claude Sonnet 5.6 writes the previews (`DEFAULT_MODEL`; James). It thinks before it writes and
+  refuses a forced tool call, so the shape is asked for with structured outputs at low effort (test/claude_api.mjs).
+  The page names the model that wrote each one, and says so in plain words when the API credits run out.
