@@ -1,4 +1,4 @@
-# Overlay — source (v6.5.3)
+# Overlay — source (v6.5.4)
 
 Private sports-picks site that runs as a single Cloudflare Worker. Edit the files in `src/`; the
 build bundles them into one `dist/worker.js`.
@@ -378,3 +378,6 @@ Without them the NBA falls back to the team rating and the NFL to the team ratin
   6.5.3 (Jan 1): Claude Sonnet 5.6 writes the previews (`DEFAULT_MODEL`; James). It thinks before it writes and
   refuses a forced tool call, so the shape is asked for with structured outputs at low effort (test/claude_api.mjs).
   The page names the model that wrote each one, and says so in plain words when the API credits run out.
+  6.5.4 (Jan 1): a game opened with Claude's section left open was written up (and paid for) twice, before and after
+  ESPN's page for it came in. Now once per game (`loadAnalysis`), and again only when the bet, how sure it is, an
+  injury or game-changing weather moves (`analysisKey`), not with every tick of the price or a new model version.
