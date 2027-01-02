@@ -2,7 +2,7 @@
 # scale), then who should win and why, and DraftKings' line in plain words and dollars, then folded
 # sections that stay open once you open them. Checks a game in every sport on a computer and a phone,
 # how the winner's number is put together, and the unit setting.
-import json, re, sys, urllib.request
+import json, re, sys, time, urllib.request
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
@@ -174,6 +174,22 @@ with sync_playwright() as p:
             pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
             pg.locator('.game:has(.ab:text-is("ATL"))').first.click(); pg.wait_for_selector('.sheet .call')
             opened = pg.locator('.sheet .fold[open]').evaluate_all('els => els.map(e => e.dataset.fold)')
+            # 6.5.4: with the section left open, a game costs one write-up, even when ESPN's page for it comes in late;
+            # none when it's opened again
+            pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+            ctx.route('**/api/espn/summary**', lambda r: (time.sleep(0.8), r.continue_()))
+            pg.evaluate("Object.keys(localStorage).filter(k => /^ov:(sum|ana4|anag4):/.test(k)).forEach(k => localStorage.removeItem(k))")
+            pg.reload(); pg.wait_for_selector('.play, .game', timeout=25000); pg.wait_for_timeout(6000)
+            pg.click('.tab:has-text("NCAAB")'); pg.click('[data-act=filter][data-league=ncaab][data-f=top25]'); pg.wait_for_timeout(400); claude('ok')
+            card = pg.locator('.game:not(.done):has(.cf .dial)').nth(2); key = card.get_attribute('data-key')
+            card.click(); pg.wait_for_timeout(4000); once = json.loads(claude('ok'))
+            pg.keyboard.press('Escape'); pg.wait_for_timeout(300); pg.locator(f'.game[data-key="{key}"]').first.click(); pg.wait_for_timeout(2500); again = json.loads(claude('ok'))
+            notes.append(f'write-ups asked for: {len(once)} for {key}, {len(again)} the second time')
+            if len(once) != 1 or again: problems.append(f'opening {key} asked Claude {len(once)} times, then {len(again)} more')
+            ctx.unroute('**/api/espn/summary**')
+            pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+            pg.click('.tab:has-text("NFL")'); pg.wait_for_timeout(300)
+            pg.locator('.game:has(.ab:text-is("ATL"))').first.click(); pg.wait_for_selector('.sheet .call')
             notes.append(f'open on the next game: {opened}')
             if sorted(opened) != ['claude', 'inj']: problems.append(f'open sections not remembered: {opened}')
             g = pg.locator('.sheet .fold[data-fold=words]')
